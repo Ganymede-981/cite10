@@ -1,0 +1,35 @@
+# Environments & Secrets
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+
+# Data, Databases & Model Caches (never commit per working agreement)
+data/
+*.db
+*.sqlite
+*.sqlite3
+.cache/
+models/
+eval/runs/
+
+# Python / Tooling
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# OS / Editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
