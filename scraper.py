@@ -18,7 +18,6 @@ SEC fair-access rules: identify yourself in the User-Agent and stay under
 
 import csv
 import datetime as dt
-import json
 import pathlib
 import time
 
