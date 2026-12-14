@@ -1,6 +1,13 @@
 """Typer CLI entrypoint for Cite10."""
 
+from typing import Annotated
+
 import typer
+
+from cite10.config import get_settings
+from cite10.db import session_scope
+from cite10.ingest.completeness import check_completeness
+from cite10.ingest.download import run_ingest
 
 app = typer.Typer(
     name="cite10",
@@ -10,17 +17,79 @@ app = typer.Typer(
 
 
 @app.command()
-def ingest() -> None:
+def ingest(
+    ticker: Annotated[
+        list[str] | None,
+        typer.Option("--ticker", "-t", help="Limit ingestion to specific ticker(s)."),
+    ] = None,
+    local_only: Annotated[
+        bool,
+        typer.Option("--local-only", help="Only seed entities and register manifest files."),
+    ] = False,
+    refresh: Annotated[
+        bool,
+        typer.Option("--refresh", help="Refresh cached EDGAR submissions JSON."),
+    ] = False,
+) -> None:
     """Download filings and XBRL facts for configured companies."""
-    typer.echo("ingest: not implemented yet (Phase 1)")
-    raise typer.Exit(code=1)
+    settings = get_settings()
+    with session_scope() as session:
+        summary = run_ingest(
+            session,
+            settings,
+            tickers=ticker,
+            refresh_submissions=refresh,
+            local_only=local_only,
+        )
+    typer.echo(
+        f"Ingest complete: companies={summary.companies_processed}, "
+        f"registered={summary.filings_registered}, downloaded={summary.filings_downloaded}, "
+        f"skipped_existing={summary.filings_skipped_existing}, "
+        f"xbrl_downloaded={summary.xbrl_downloaded}, "
+        f"amendments_skipped={summary.amendments_skipped}"
+    )
 
 
 @app.command()
-def check() -> None:
+def check(
+    ticker: Annotated[
+        list[str] | None,
+        typer.Option("--ticker", "-t", help="Limit check to specific ticker(s)."),
+    ] = None,
+    offline: Annotated[
+        bool,
+        typer.Option("--offline", help="Verify local DB and files without querying EDGAR."),
+    ] = False,
+    refresh: Annotated[
+        bool,
+        typer.Option("--refresh", help="Refresh cached EDGAR submissions JSON."),
+    ] = False,
+) -> None:
     """Check local filing completeness against SEC EDGAR submissions."""
-    typer.echo("check: not implemented yet (Phase 1)")
-    raise typer.Exit(code=1)
+    settings = get_settings()
+    with session_scope() as session:
+        reports = check_completeness(
+            session, settings, tickers=ticker, offline=offline, refresh=refresh
+        )
+
+    any_gap = False
+    for r in reports:
+        status = "OK" if r.is_complete else "GAP"
+        if not r.is_complete:
+            any_gap = True
+        typer.echo(
+            f"[{status}] {r.company_id:5s} | 10-K: {r.present_10k}/{r.expected_10k} | "
+            f"10-Q: {r.present_10q}/{r.expected_10q} | "
+            f"amendments_skipped={r.amendments_skipped} | "
+            f"missing={len(r.missing_accessions)}"
+        )
+        for m in r.missing_accessions:
+            typer.echo(f"   missing from DB/disk: {m}")
+        for d in r.missing_files_on_disk:
+            typer.echo(f"   missing file on disk: {d}")
+
+    if any_gap:
+        raise typer.Exit(code=1)
 
 
 @app.command()
@@ -55,8 +124,12 @@ def ask(
 
 @app.command("eval")
 def run_eval(
-    retrieval_only: bool = typer.Option(False, "--retrieval-only", help="Run retrieval eval only."),
-    with_ragas: bool = typer.Option(False, "--with-ragas", help="Include RAGAS judge metrics."),
+    retrieval_only: Annotated[
+        bool, typer.Option("--retrieval-only", help="Run retrieval eval only.")
+    ] = False,
+    with_ragas: Annotated[
+        bool, typer.Option("--with-ragas", help="Include RAGAS judge metrics.")
+    ] = False,
 ) -> None:
     """Evaluate retrieval, numeric accuracy, citations, and RAGAS metrics."""
     typer.echo(
