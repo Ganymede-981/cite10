@@ -1,0 +1,26 @@
+name: Nightly Eval & Sync Check
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * *"
+
+jobs:
+  nightly-eval:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: uv sync --extra dev
+      - name: Run unit & golden-set schema tests
+        run: uv run pytest
+      - name: Run retrieval-only evaluation (when local index exists)
+        run: |
+          if [ -f data/cite10.db ]; then
+            uv run cite10 eval --retrieval-only
+          else
+            echo "No local index present in CI runner; skipping retrieval eval."
+          fi

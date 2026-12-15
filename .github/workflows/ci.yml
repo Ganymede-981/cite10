@@ -20,6 +20,7 @@ jobs:
         run: uv run ruff check .
       - name: Format check
         run: uv run ruff format --check .
+      - name: CLI smoke check
+        run: uv run cite10 --help
       - name: Run unit tests
         run: uv run pytest
-

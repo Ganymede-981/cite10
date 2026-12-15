@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import time
 from collections.abc import Callable
 from typing import Any, TypedDict
@@ -24,6 +25,7 @@ from cite10.llm import complete_structured
 from cite10.models import Filing
 from cite10.query.retrieve import RetrievedChunk
 from cite10.query.router import FactRecord, RoutedContext, retrieve_for_plan, route_query
+from cite10.tracing import trace_ask_span
 
 
 class _QAState(TypedDict, total=False):
@@ -398,15 +400,31 @@ def answer_question(
     graph.add_edge("abstain", END)
 
     app = graph.compile()
-    result = app.invoke(
-        {
-            "question": question,
-            "routed": routed,
-            "rewrite_count": 0,
-            "widen_count": 0,
-            "repair_count": 0,
-            "prompt_tokens": routed.understood.prompt_tokens,
-            "completion_tokens": routed.understood.completion_tokens,
-        }
-    )
-    return result["final_response"]
+    with trace_ask_span(question, settings=cfg) as span:
+        result = app.invoke(
+            {
+                "question": question,
+                "routed": routed,
+                "rewrite_count": 0,
+                "widen_count": 0,
+                "repair_count": 0,
+                "prompt_tokens": routed.understood.prompt_tokens,
+                "completion_tokens": routed.understood.completion_tokens,
+            }
+        )
+        final_resp: AnswerResponse = result["final_response"]
+        if span is not None:
+            with contextlib.suppress(Exception):
+                span.update(
+                    output={
+                        "abstained": final_resp.abstained,
+                        "intent": final_resp.intent,
+                        "citations": [c.citation_id for c in final_resp.citations],
+                    },
+                    metadata={
+                        "companies": final_resp.coverage.companies,
+                        "periods": final_resp.coverage.periods,
+                        "latency_ms": final_resp.latency_ms,
+                    },
+                )
+        return final_resp

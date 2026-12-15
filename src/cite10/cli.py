@@ -13,6 +13,7 @@ from cite10.facts.load_xbrl import load_all_xbrl_facts
 from cite10.index.qdrant_store import index_all_filings
 from cite10.ingest.completeness import check_completeness
 from cite10.ingest.download import run_ingest
+from cite10.ops.sync import run_incremental_sync
 from cite10.parse.pipeline import parse_all_filings
 from cite10.query.rerank import retrieve_and_rerank
 from cite10.query.retrieve import RetrievalFilters
@@ -317,6 +318,40 @@ def run_eval(
     typer.echo(f"Failures ({len(card.failures)}):")
     for fail in card.failures[:15]:
         typer.echo(f"  - [{fail.id}] ({fail.qtype}) {fail.failure_reason}")
+
+
+@app.command()
+def sync(
+    ticker: Annotated[
+        list[str] | None, typer.Option("--ticker", "-t", help="Limit sync to specific ticker(s).")
+    ] = None,
+    offline: Annotated[
+        bool, typer.Option("--offline", help="Skip live SEC network calls.")
+    ] = False,
+    fail_on_gap: Annotated[
+        bool, typer.Option("--fail-on-gap", help="Exit non-zero if completeness gaps are found.")
+    ] = False,
+) -> None:
+    """Run incremental ingest -> completeness check -> parse -> facts -> index."""
+    settings = get_settings()
+    with session_scope() as session:
+        rep = run_incremental_sync(
+            session,
+            settings,
+            tickers=ticker,
+            offline=offline,
+            refresh_submissions=not offline,
+        )
+
+    typer.echo(
+        f"Sync complete: downloaded={rep.filings_downloaded}, parsed={rep.filings_parsed}, "
+        f"facts_loaded={rep.facts_loaded}, indexed={rep.filings_indexed}, "
+        f"gaps={len(rep.completeness_gaps)}"
+    )
+    for g in rep.completeness_gaps:
+        typer.echo(f"  [GAP] {g.company_id}: missing={g.missing_accessions}")
+    if fail_on_gap and rep.completeness_gaps:
+        raise typer.Exit(code=1)
 
 
 if __name__ == "__main__":
