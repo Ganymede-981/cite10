@@ -16,3 +16,4 @@ uv run cite10 --help
 ```
 
 See [PLAN.md](PLAN.md) for the phased architecture and [DECISIONS.md](DECISIONS.md) for architectural decision records.
+

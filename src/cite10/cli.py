@@ -8,6 +8,7 @@ from cite10.config import get_settings
 from cite10.db import session_scope
 from cite10.ingest.completeness import check_completeness
 from cite10.ingest.download import run_ingest
+from cite10.parse.pipeline import parse_all_filings
 
 app = typer.Typer(
     name="cite10",
@@ -93,10 +94,33 @@ def check(
 
 
 @app.command()
-def parse() -> None:
+def parse(
+    ticker: Annotated[
+        list[str] | None,
+        typer.Option("--ticker", "-t", help="Limit parsing to specific ticker(s)."),
+    ] = None,
+    force: Annotated[
+        bool,
+        typer.Option("--force", help="Re-parse filings even if already parsed."),
+    ] = False,
+) -> None:
     """Extract DEI cover metadata, Item sections, and tables."""
-    typer.echo("parse: not implemented yet (Phase 2)")
-    raise typer.Exit(code=1)
+    settings = get_settings()
+    with session_scope() as session:
+        report = parse_all_filings(session, settings, tickers=ticker, force=force)
+
+    typer.echo(
+        f"Parse complete: total={report.total_filings}, ok={report.parsed_ok}, "
+        f"failed={report.failed}, cached={report.skipped_cached}"
+    )
+    for res in report.results:
+        if not res.ok:
+            typer.echo(
+                f"  [FAIL] {res.company_id} {res.form} {res.accession}: "
+                f"missing={res.missing_required_items} err={res.error}"
+            )
+    if report.failed > 0:
+        raise typer.Exit(code=1)
 
 
 @app.command()
