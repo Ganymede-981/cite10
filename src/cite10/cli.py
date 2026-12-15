@@ -1,5 +1,7 @@
 """Typer CLI entrypoint for Cite10."""
 
+import sys
+from pathlib import Path
 from typing import Annotated
 
 import typer
@@ -264,18 +266,57 @@ def ask(
 @app.command("eval")
 def run_eval(
     retrieval_only: Annotated[
-        bool, typer.Option("--retrieval-only", help="Run retrieval eval only.")
+        bool, typer.Option("--retrieval-only", help="Run retrieval eval only (no LLM cost).")
     ] = False,
     with_ragas: Annotated[
-        bool, typer.Option("--with-ragas", help="Include RAGAS judge metrics.")
+        bool, typer.Option("--with-ragas", help="Include RAGAS faithfulness & relevancy metrics.")
     ] = False,
+    ticker: Annotated[
+        list[str] | None, typer.Option("--ticker", "-t", help="Filter eval questions by ticker.")
+    ] = None,
+    limit: Annotated[
+        int | None, typer.Option("--limit", "-n", help="Limit number of questions evaluated.")
+    ] = None,
 ) -> None:
     """Evaluate retrieval, numeric accuracy, citations, and RAGAS metrics."""
-    typer.echo(
-        f"eval (retrieval_only={retrieval_only}, with_ragas={with_ragas}): "
-        "not implemented yet (Phase 8)"
-    )
-    raise typer.Exit(code=1)
+    repo_root = Path(__file__).resolve().parents[2]
+    if str(repo_root) not in sys.path:
+        sys.path.insert(0, str(repo_root))
+    from eval.run_eval import run_evaluation
+
+    settings = get_settings()
+    with session_scope() as session:
+        card = run_evaluation(
+            session,
+            settings=settings,
+            retrieval_only=retrieval_only,
+            with_ragas=with_ragas,
+            tickers=ticker,
+            limit=limit,
+        )
+
+    typer.echo(f"=== Cite10 Eval Scorecard ({card.mode}) ===")
+    typer.echo(f"Questions evaluated: {card.total_questions}")
+    if card.recall_at_10 is not None:
+        typer.echo(f"Recall@10:           {card.recall_at_10:.3f}")
+    if card.mrr is not None:
+        typer.echo(f"MRR:                 {card.mrr:.3f}")
+    if card.numeric_accuracy is not None:
+        typer.echo(f"Numeric accuracy:    {card.numeric_accuracy:.3f}")
+    if card.citation_validity_rate is not None:
+        typer.echo(f"Citation validity:   {card.citation_validity_rate:.3f}")
+    if card.abstention_precision is not None:
+        typer.echo(
+            f"Abstention P / R:    {card.abstention_precision:.3f} / {card.abstention_recall:.3f}"
+        )
+    if card.ragas_faithfulness is not None:
+        typer.echo(f"RAGAS Faithfulness:  {card.ragas_faithfulness:.3f}")
+    if card.ragas_answer_relevancy is not None:
+        typer.echo(f"RAGAS Relevancy:     {card.ragas_answer_relevancy:.3f}")
+    typer.echo(f"Avg latency (ms):    {card.avg_latency_ms:.1f}")
+    typer.echo(f"Failures ({len(card.failures)}):")
+    for fail in card.failures[:15]:
+        typer.echo(f"  - [{fail.id}] ({fail.qtype}) {fail.failure_reason}")
 
 
 if __name__ == "__main__":

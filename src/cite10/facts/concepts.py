@@ -39,8 +39,8 @@ CANONICAL_CONCEPTS: dict[str, tuple[str, ...]] = {
         "us-gaap:NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
     ),
     "rd_expense": (
-        "us-gaap:ResearchAndDevelopmentExpense",
         "us-gaap:ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost",
+        "us-gaap:ResearchAndDevelopmentExpense",
     ),
     "interest_income": (
         "us-gaap:InterestAndDividendIncomeOperating",

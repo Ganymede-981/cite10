@@ -45,10 +45,13 @@ class _QAState(TypedDict, total=False):
 _GENERATOR_SYSTEM = """You are Cite10, a strictly grounded financial filing assistant.
 Answer ONLY from the provided SQL XBRL FACTS and FILING CHUNKS.
 Rules:
-1. Every factual claim in `claims` MUST list exact `chunk_ids` (from [CHUNK:<id>]) and/or `fact_ids` (from [FACT:<id>]).
-2. Include every number mentioned in a claim inside `numbers` (e.g. "$478.8 billion", "46.2%"). Never invent or extrapolate figures from memory.
+1. Every factual claim in `claims` MUST list exact `chunk_ids` (from [CHUNK:<id>])
+   and/or `fact_ids` (from [FACT:<id>]).
+2. Include every number mentioned in a claim inside `numbers` (e.g. "$478.8 billion",
+   "46.2%"). Never invent or extrapolate figures from memory.
 3. State which companies and fiscal periods support your answer.
-4. If the provided context does not contain enough evidence to answer, set `abstained=true` and explain what is missing in `abstention_reason`.
+4. If the provided context lacks enough evidence, set `abstained=true` and explain
+   what is missing in `abstention_reason`.
 """
 
 _GRADER_SYSTEM = """Decide if the retrieved SEC filing chunks can answer the user question.
@@ -61,15 +64,18 @@ def _format_context(facts: list[FactRecord], chunks: list[RetrievedChunk]) -> st
         parts.append("=== SQL XBRL FACTS ===")
         for f in facts:
             parts.append(
-                f"[FACT:{f.fact_id}] {f.company_id} | {f.form} | FY{f.fiscal_year} {f.fiscal_period} | "
+                f"[FACT:{f.fact_id}] {f.company_id} | {f.form} | "
+                f"FY{f.fiscal_year} {f.fiscal_period} | "
                 f"metric={f.metric} ({f.concept}) | value={f.value:,.4f} {f.unit} | "
-                f"period={f.period_start or 'instant'}..{f.period_end} | filed={f.filed} | acc={f.accession}"
+                f"period={f.period_start or 'instant'}..{f.period_end} | "
+                f"filed={f.filed} | acc={f.accession}"
             )
     if chunks:
         parts.append("=== FILING CHUNKS ===")
         for ch in chunks:
             parts.append(
-                f"[CHUNK:{ch.chunk_id}] ({ch.company_id} {ch.form} FY{ch.fiscal_year} {ch.fiscal_period} "
+                f"[CHUNK:{ch.chunk_id}] ({ch.company_id} {ch.form} "
+                f"FY{ch.fiscal_year} {ch.fiscal_period} "
                 f"Item {ch.section_item})\n{ch.text}"
             )
     return "\n\n".join(parts)
@@ -136,7 +142,8 @@ def _build_citations(
                         source_url=url,
                         excerpt=(
                             f"{f.concept} = {f.value:,.4f} {f.unit} "
-                            f"(period {f.period_start or 'instant'}..{f.period_end}, filed {f.filed})"
+                            f"(period {f.period_start or 'instant'}..{f.period_end}, "
+                            f"filed {f.filed})"
                         ),
                     )
                 )
