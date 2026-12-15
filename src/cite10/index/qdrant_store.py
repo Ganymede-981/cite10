@@ -6,6 +6,7 @@ import contextlib
 import json
 import uuid
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Any
 
 from qdrant_client import QdrantClient, models
@@ -48,20 +49,29 @@ def chunk_point_id(chunk_id: str) -> str:
     return str(uuid.uuid5(uuid.NAMESPACE_URL, chunk_id))
 
 
-def get_qdrant_client(settings: Settings | None = None) -> QdrantClient:
-    """Connect to configured Qdrant server, falling back to local path if localhost is down."""
-    cfg = settings or get_settings()
-    if cfg.qdrant_api_key or cfg.qdrant_url != "http://localhost:6333":
-        return QdrantClient(url=cfg.qdrant_url, api_key=cfg.qdrant_api_key)
+@lru_cache(maxsize=2)
+def _cached_qdrant_client(
+    qdrant_url: str,
+    qdrant_api_key: str | None,
+    qdrant_path: str | None,
+) -> QdrantClient:
+    if qdrant_api_key or qdrant_url != "http://localhost:6333":
+        return QdrantClient(url=qdrant_url, api_key=qdrant_api_key)
 
-    client = QdrantClient(url=cfg.qdrant_url, timeout=3, check_compatibility=False)
+    client = QdrantClient(url=qdrant_url, timeout=3, check_compatibility=False)
     try:
         client.get_collections()
         return client
     except Exception:
-        if cfg.qdrant_path:
-            return QdrantClient(path=cfg.qdrant_path)
+        if qdrant_path:
+            return QdrantClient(path=qdrant_path)
         raise
+
+
+def get_qdrant_client(settings: Settings | None = None) -> QdrantClient:
+    """Connect to configured Qdrant server, falling back to local path if localhost is down."""
+    cfg = settings or get_settings()
+    return _cached_qdrant_client(cfg.qdrant_url, cfg.qdrant_api_key, cfg.qdrant_path)
 
 
 def ensure_collection(
