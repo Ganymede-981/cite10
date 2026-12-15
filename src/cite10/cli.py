@@ -4,6 +4,7 @@ from typing import Annotated
 
 import typer
 
+from cite10.answer.generate import answer_question
 from cite10.config import get_settings
 from cite10.db import session_scope
 from cite10.facts.load_xbrl import load_all_xbrl_facts
@@ -231,11 +232,33 @@ def retrieve(
 
 @app.command()
 def ask(
-    question: str = typer.Argument(..., help="Natural-language question over indexed SEC filings."),
+    question: Annotated[str, typer.Argument(..., help="Natural-language question over filings.")],
+    json_out: Annotated[
+        bool, typer.Option("--json", help="Print full structured AnswerResponse JSON.")
+    ] = False,
 ) -> None:
     """Answer a question with verified filing citations."""
-    typer.echo(f"ask ({question}): not implemented yet (Phase 7)")
-    raise typer.Exit(code=1)
+    settings = get_settings()
+    with session_scope() as session:
+        resp = answer_question(session, question, settings=settings)
+
+    if json_out:
+        typer.echo(resp.model_dump_json(indent=2))
+        return
+
+    typer.echo(resp.answer)
+    if resp.coverage.companies or resp.coverage.periods:
+        typer.echo(
+            f"\nCoverage: companies={resp.coverage.companies} | periods={resp.coverage.periods}"
+        )
+    if resp.citations:
+        typer.echo("\nCitations:")
+        for c in resp.citations:
+            typer.echo(
+                f"  - [{c.citation_id}] {c.company_id} {c.form} FY{c.fiscal_year} "
+                f"{c.fiscal_period} (Item {c.section_item}) -> {c.source_url}"
+            )
+    typer.echo("\nNote: Informational summary from SEC filings only; not investment advice.")
 
 
 @app.command("eval")
