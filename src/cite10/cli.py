@@ -11,6 +11,8 @@ from cite10.index.qdrant_store import index_all_filings
 from cite10.ingest.completeness import check_completeness
 from cite10.ingest.download import run_ingest
 from cite10.parse.pipeline import parse_all_filings
+from cite10.query.rerank import retrieve_and_rerank
+from cite10.query.retrieve import RetrievalFilters
 
 app = typer.Typer(
     name="cite10",
@@ -178,6 +180,53 @@ def index(
         f"stored={summary.chunks_stored}, upserted={summary.chunks_upserted}, "
         f"deduped={summary.chunks_deduped}"
     )
+
+
+@app.command()
+def retrieve(
+    query: Annotated[str, typer.Argument(..., help="Search query over indexed SEC filings.")],
+    ticker: Annotated[
+        str | None, typer.Option("--ticker", "-t", help="Filter by company ticker.")
+    ] = None,
+    form: Annotated[
+        str | None, typer.Option("--form", help="Filter by form (10-K or 10-Q).")
+    ] = None,
+    fiscal_year: Annotated[
+        int | None, typer.Option("--year", "-y", help="Filter by fiscal year.")
+    ] = None,
+    section: Annotated[
+        str | None, typer.Option("--section", "-s", help="Filter by section item code.")
+    ] = None,
+    top_n: Annotated[int, typer.Option("--top-n", "-k", help="Number of results to show.")] = 6,
+) -> None:
+    """Run metadata-filtered hybrid retrieval and cross-encoder reranking."""
+    settings = get_settings()
+    filters = RetrievalFilters(
+        company_id=ticker.upper() if ticker else None,
+        form=form.upper() if form else None,
+        fiscal_year=fiscal_year,
+        section_item=section,
+    )
+    with session_scope() as session:
+        chunks = retrieve_and_rerank(
+            session, query, filters=filters, top_n=top_n, settings=settings
+        )
+
+    if not chunks:
+        typer.echo("No matching chunks found.")
+        return
+
+    for i, ch in enumerate(chunks, start=1):
+        score_str = (
+            f"rerank={ch.rerank_score:.3f}"
+            if ch.rerank_score is not None
+            else f"rrf={ch.score:.4f}"
+        )
+        preview = ch.text.replace("\n", " ")[:180]
+        typer.echo(
+            f"{i}. [{ch.company_id} {ch.form} FY{ch.fiscal_year} {ch.fiscal_period} "
+            f"Item {ch.section_item}] ({score_str}) {ch.chunk_id}\n   {preview}..."
+        )
 
 
 @app.command()

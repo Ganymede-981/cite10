@@ -39,11 +39,14 @@ class Settings(BaseSettings):
     # Models
     dense_model: str = "BAAI/bge-small-en-v1.5"
     sparse_model: str = "Qdrant/bm25"
-    reranker_model: str = "BAAI/bge-reranker-base"
+    reranker_backend: str = "api"  # api | fastembed | cross_encoder | none
+    reranker_api_url: str = "https://api.cohere.com/v2/rerank"
+    reranker_api_key: str | None = None
+    reranker_model: str = "rerank-v3.5"
 
     # LLM
-    llm_model: str = "gemini/gemini-2.5-flash"
-    eval_llm_model: str = "gemini/gemini-2.5-flash"
+    llm_model: str = "groq/qwen/qwen3-32b"
+    eval_llm_model: str = "groq/qwen/qwen3-32b"
     llm_temperature: float = 0.0
     llm_max_retries: int = 2
 

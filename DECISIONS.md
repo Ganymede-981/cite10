@@ -23,3 +23,13 @@ All deviations from the baseline stack or notable architectural refinements in `
   3. `JPM` `10-K` uses an integrated Annual Report format where `Item 7` and `Item 8` in the Part II summary contain 400-character cross-references ("appears on pages 46-160"), while the full MD&A and Financial Statements reside in subsequent body sections (~1.2M chars).
 - **Decision:** Use `lxml`/BeautifulSoup to strip `ix:header` and hidden tags, extract `dei` inline-XBRL metadata, extract structured `<table>` objects into `data/parsed/<accession>.json` with deterministic `[[TABLE:...]]` markers in canonical text, and run a Part-aware heading splitter with cross-reference body-section fallback (mapping integrated MD&A / Financial Statements to Items `7` and `8`).
 - **Alternatives Considered:** Relying exclusively on `edgartools` `doc.sections` (rejected because `JPM` MD&A/financials and `WMT` `P1_I1` would be truncated or missing).
+
+---
+
+## ADR-003: API-Based Reranker & Groq Qwen3 Default LLM (2026-12-15)
+
+- **Context:** Local `BAAI/bge-reranker-base` (~1.04–1.1 GB weights) introduces high CPU query latency and exceeds lightweight deployment RAM targets, while `BAAI/bge-small-en-v1.5` (64 MB ONNX / 128 MB PyTorch) + `Qdrant/bm25` (0.03 MB) remain compact for local embeddings.
+- **Decision:**
+  1. Replace local `BAAI/bge-reranker-base` as the default with `RERANKER_BACKEND=api` supporting Cohere (`/v2/rerank`) and Jina (`/v1/rerank`) free-tier APIs (with graceful fallback to Qdrant RRF order when no rerank API key is configured, and optional `fastembed` / `cross_encoder` backends).
+  2. Set default `LLM_MODEL` / `EVAL_LLM_MODEL` to Groq-hosted Qwen3 (`groq/qwen/qwen3-32b`, configurable to any `groq/qwen/*` variant in `.env`) via LiteLLM.
+- **Alternatives Considered:** Shipping `BAAI/bge-reranker-base` locally in the app container (rejected due to 1.1 GB RAM footprint and slow CPU inference).
