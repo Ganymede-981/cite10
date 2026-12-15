@@ -6,6 +6,7 @@ import typer
 
 from cite10.config import get_settings
 from cite10.db import session_scope
+from cite10.facts.load_xbrl import load_all_xbrl_facts
 from cite10.ingest.completeness import check_completeness
 from cite10.ingest.download import run_ingest
 from cite10.parse.pipeline import parse_all_filings
@@ -124,10 +125,20 @@ def parse(
 
 
 @app.command()
-def facts() -> None:
+def facts(
+    ticker: Annotated[
+        list[str] | None,
+        typer.Option("--ticker", "-t", help="Limit XBRL loading to specific ticker(s)."),
+    ] = None,
+) -> None:
     """Load structured XBRL company facts into SQLite."""
-    typer.echo("facts: not implemented yet (Phase 3)")
-    raise typer.Exit(code=1)
+    settings = get_settings()
+    with session_scope() as session:
+        summary = load_all_xbrl_facts(session, settings, tickers=ticker)
+    typer.echo(
+        f"Facts loaded: files={summary.files_processed}, "
+        f"inserted={summary.facts_inserted}, skipped_pre_2021={summary.facts_skipped_old}"
+    )
 
 
 @app.command()
