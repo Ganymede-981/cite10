@@ -15,6 +15,9 @@ dependencies = [
     "lxml>=6.2.1",
     "pandas>=3.1.2",
     "edgartools>=6.6.0",
+    "qdrant-client>=1.20.1",
+    "fastembed>=0.10.0",
+    "sentence-transformers>=6.3.0",
 ]
 
 [project.optional-dependencies]

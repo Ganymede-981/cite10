@@ -7,6 +7,7 @@ import typer
 from cite10.config import get_settings
 from cite10.db import session_scope
 from cite10.facts.load_xbrl import load_all_xbrl_facts
+from cite10.index.qdrant_store import index_all_filings
 from cite10.ingest.completeness import check_completeness
 from cite10.ingest.download import run_ingest
 from cite10.parse.pipeline import parse_all_filings
@@ -142,10 +143,41 @@ def facts(
 
 
 @app.command()
-def index() -> None:
+def index(
+    ticker: Annotated[
+        list[str] | None,
+        typer.Option("--ticker", "-t", help="Limit indexing to specific ticker(s)."),
+    ] = None,
+    force: Annotated[
+        bool,
+        typer.Option("--force", help="Re-index filings even if SHA-256 is unchanged."),
+    ] = False,
+) -> None:
     """Chunk parsed filings, compute embeddings, and upsert into Qdrant."""
-    typer.echo("index: not implemented yet (Phase 4)")
-    raise typer.Exit(code=1)
+    settings = get_settings()
+
+    def _log_stat(st) -> None:
+        typer.echo(
+            f"  [indexed] {st.company_id} {st.form} {st.accession}: "
+            f"total={st.total_chunks} (text={st.text_chunks}, table={st.table_chunks}, "
+            f"dedup={st.dedup_skipped})"
+        )
+
+    with session_scope() as session:
+        summary = index_all_filings(
+            session,
+            settings,
+            tickers=ticker,
+            force=force,
+            on_filing_indexed=_log_stat,
+        )
+
+    typer.echo(
+        f"Index complete: filings_indexed={summary.filings_indexed}, "
+        f"skipped_unchanged={summary.filings_skipped_unchanged}, "
+        f"stored={summary.chunks_stored}, upserted={summary.chunks_upserted}, "
+        f"deduped={summary.chunks_deduped}"
+    )
 
 
 @app.command()
