@@ -15,6 +15,7 @@ from cite10.config import Settings, get_settings
 
 _THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.S | re.I)
 _CODE_FENCE_RE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.S | re.I)
+_RETRY_IN_RE = re.compile(r"try again in\s+(\d+(?:\.\d+)?)s", re.I)
 
 
 @dataclass
@@ -48,11 +49,25 @@ def _default_completion(
 ) -> Any:
     import litellm
 
-    return litellm.completion(
-        model=model,
-        messages=messages,
-        temperature=temperature,
-    )
+    delays = (5.0, 12.0, 25.0, 45.0)
+    for attempt in range(len(delays) + 1):
+        try:
+            return litellm.completion(
+                model=model,
+                messages=messages,
+                temperature=temperature,
+            )
+        except Exception as exc:
+            msg = str(exc)
+            is_rate_limit = (
+                "429" in msg or "ratelimit" in msg.lower() or "rate limit" in msg.lower()
+            )
+            if not is_rate_limit or attempt >= len(delays):
+                raise
+            wait_s = delays[attempt]
+            if m := _RETRY_IN_RE.search(msg):
+                wait_s = max(wait_s, float(m.group(1)) + 1.0)
+            time.sleep(min(wait_s, 60.0))
 
 
 def complete_structured[T: BaseModel](

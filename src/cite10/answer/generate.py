@@ -130,6 +130,11 @@ def _build_citations(
                     f.accession,
                     f"https://www.sec.gov/Archives/edgar/data/{f.company_id}/{f.accession}",
                 )
+                scale_note = ""
+                if f.unit == "USD" and abs(f.value) >= 1e9:
+                    scale_note = f" (${f.value / 1e9:,.2f} billion)"
+                elif f.unit == "USD" and abs(f.value) >= 1e6:
+                    scale_note = f" (${f.value / 1e6:,.2f} million)"
                 citations.append(
                     Citation(
                         citation_id=f"FACT:{fid}",
@@ -143,7 +148,7 @@ def _build_citations(
                         accession=f.accession,
                         source_url=url,
                         excerpt=(
-                            f"{f.concept} = {f.value:,.4f} {f.unit} "
+                            f"{f.concept} = {f.value:,.4f} {f.unit}{scale_note} "
                             f"(period {f.period_start or 'instant'}..{f.period_end}, "
                             f"filed {f.filed})"
                         ),

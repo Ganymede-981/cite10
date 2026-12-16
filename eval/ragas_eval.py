@@ -28,6 +28,14 @@ class RagasEvalSummary:
     errors: list[str] = field(default_factory=list)
 
 
+def _format_retry_wait(msg: str, default_s: float) -> float:
+    import re
+
+    if m := re.search(r"try again in\s+(\d+(?:\.\d+)?)s", msg, re.I):
+        return min(max(default_s, float(m.group(1)) + 1.5), 60.0)
+    return default_s
+
+
 def build_ragas_judge(settings: Settings | None = None) -> tuple[Any, Any]:
     """Construct LiteLLM judge LLM and local HuggingFace BGE embeddings for RAGAS 0.4+."""
     import instructor
@@ -35,10 +43,22 @@ def build_ragas_judge(settings: Settings | None = None) -> tuple[Any, Any]:
     from ragas.embeddings import HuggingFaceEmbeddings
     from ragas.llms import LiteLLMStructuredLLM
 
+    async def _acompletion_with_retry(**kwargs: Any) -> Any:
+        delays = (10.0, 20.0, 35.0, 50.0)
+        for attempt in range(len(delays) + 1):
+            try:
+                return await litellm.acompletion(**kwargs)
+            except Exception as exc:
+                msg = str(exc)
+                is_rl = "429" in msg or "ratelimit" in msg.lower() or "rate limit" in msg.lower()
+                if not is_rl or attempt >= len(delays):
+                    raise
+                await asyncio.sleep(_format_retry_wait(msg, delays[attempt]))
+
     cfg = settings or get_settings()
     model_str = cfg.eval_llm_model
     provider = model_str.split("/", 1)[0] if "/" in model_str else "openai"
-    client = instructor.from_litellm(litellm.acompletion)
+    client = instructor.from_litellm(_acompletion_with_retry)
     llm = LiteLLMStructuredLLM(
         client=client,
         model=model_str,

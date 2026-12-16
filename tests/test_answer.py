@@ -210,3 +210,33 @@ def test_langgraph_repairs_bad_citation_and_abstains_on_oos(tmp_path: Path) -> N
         )
         assert oos_resp.abstained
         assert "Not found in the indexed filings" in oos_resp.answer
+
+
+def test_default_completion_retries_on_429(monkeypatch) -> None:
+    import litellm
+
+    from cite10 import llm as llm_mod
+
+    calls = 0
+    slept: list[float] = []
+
+    def fake_completion(**_kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RuntimeError("429 Too Many Requests: Please try again in 2.5s.")
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content='{"ok": true}'))]
+        )
+
+    monkeypatch.setattr(litellm, "completion", fake_completion)
+    monkeypatch.setattr(llm_mod.time, "sleep", lambda s: slept.append(s))
+
+    res = llm_mod._default_completion(
+        model="groq/qwen/qwen3.8-27b",
+        messages=[{"role": "user", "content": "hi"}],
+        temperature=0.0,
+    )
+    assert calls == 2
+    assert slept == [5.0]
+    assert res.choices[0].message.content == '{"ok": true}'
