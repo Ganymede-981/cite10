@@ -58,7 +58,7 @@ def build_ragas_judge(settings: Settings | None = None) -> tuple[Any, Any]:
     cfg = settings or get_settings()
     model_str = cfg.eval_llm_model
     provider = model_str.split("/", 1)[0] if "/" in model_str else "openai"
-    client = instructor.from_litellm(_acompletion_with_retry)
+    client = instructor.from_litellm(_acompletion_with_retry, mode=instructor.Mode.MD_JSON)
     llm = LiteLLMStructuredLLM(
         client=client,
         model=model_str,
