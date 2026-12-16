@@ -57,6 +57,15 @@ def create_app(
         version="0.1.0",
     )
 
+    @app.get("/")
+    def root() -> dict[str, Any]:
+        return {
+            "service": "Cite10 API",
+            "docs": "/docs",
+            "endpoints": ["/health", "/companies", "/ask", "/passages/{chunk_id}"],
+            "ui_hint": "Run the Streamlit UI with: uv run --no-sync streamlit run src/cite10/ui/app.py",
+        }
+
     @app.get("/health")
     def health() -> dict[str, Any]:
         with session_scope() as session:
