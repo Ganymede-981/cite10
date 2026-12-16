@@ -148,7 +148,8 @@ def _build_citations(
                         accession=f.accession,
                         source_url=url,
                         excerpt=(
-                            f"{f.concept} = {f.value:,.4f} {f.unit}{scale_note} "
+                            f"{f.company_id} FY{f.fiscal_year} {f.fiscal_period} ({f.form}): "
+                            f"{f.metric} ({f.concept}) = {f.value:,.4f} {f.unit}{scale_note} "
                             f"(period {f.period_start or 'instant'}..{f.period_end}, "
                             f"filed {f.filed})"
                         ),
