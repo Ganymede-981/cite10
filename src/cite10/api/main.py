@@ -63,7 +63,9 @@ def create_app(
             "service": "Cite10 API",
             "docs": "/docs",
             "endpoints": ["/health", "/companies", "/ask", "/passages/{chunk_id}"],
-            "ui_hint": "Run the Streamlit UI with: uv run --no-sync streamlit run src/cite10/ui/app.py",
+            "ui_hint": (
+                "Run the Streamlit UI with: uv run --no-sync streamlit run src/cite10/ui/app.py"
+            ),
         }
 
     @app.get("/health")
