@@ -49,6 +49,8 @@ def _default_completion(
 ) -> Any:
     import litellm
 
+    litellm.suppress_debug_info = True
+
     delays = (5.0, 12.0, 25.0, 45.0)
     for attempt in range(len(delays) + 1):
         try:
@@ -67,7 +69,8 @@ def _default_completion(
             wait_s = delays[attempt]
             if m := _RETRY_IN_RE.search(msg):
                 wait_s = max(wait_s, float(m.group(1)) + 1.0)
-            time.sleep(min(wait_s, 60.0))
+            clamped = min(wait_s, 60.0)
+            time.sleep(clamped)
 
 
 def complete_structured[T: BaseModel](

@@ -10,6 +10,7 @@ from typing import Any
 
 from qdrant_client import QdrantClient
 from sqlalchemy.orm import Session
+from tqdm import tqdm
 
 from cite10.answer.generate import answer_question
 from cite10.config import Settings, get_settings
@@ -86,6 +87,7 @@ def run_evaluation(
     ragas_llm: Any = None,
     ragas_embeddings: Any = None,
     save_report: bool = True,
+    show_progress: bool = True,
 ) -> EvalScorecard:
     """Execute golden-set evaluation in retrieval-only, deterministic, or full RAGAS mode."""
     cfg = settings or get_settings()
@@ -110,17 +112,28 @@ def run_evaluation(
     ragas_inputs: list[RagasSampleInput] = []
     abstention_pairs: list[tuple[bool, bool]] = []
 
-    for q in questions:
+    eval_items = (
+        [q for q in questions if bool(q.get("answerable", True)) and q["type"] != "single_number"]
+        if retrieval_only
+        else questions
+    )
+    pbar = tqdm(
+        eval_items,
+        desc=f"Eval ({'retrieval' if retrieval_only else 'QA'})",
+        unit="q",
+        disable=not show_progress,
+    )
+
+    for q in pbar:
         qid = q["id"]
         qtype = q["type"]
         answerable = bool(q.get("answerable", True))
         expected = q.get("expected") or {}
         gold_company = q.get("company")
         gold_sections = expected.get("gold_sections")
+        pbar.set_postfix_str(f"{qid} ({qtype})")
 
         if retrieval_only:
-            if not answerable or qtype == "single_number":
-                continue
             comp_filter = gold_company if isinstance(gold_company, str) else None
             hits = hybrid_retrieve(
                 session,
@@ -147,6 +160,7 @@ def run_evaluation(
                     else f"Missed gold company={gold_company} sections={gold_sections}",
                 )
             )
+            pbar.set_postfix_str(f"{qid} R@10={int(r10)}")
             continue
 
         resp = answer_question(
@@ -176,6 +190,7 @@ def run_evaluation(
             failure_reasons.append(f"numeric_mismatch (expected={expected.get('value')})")
 
         passed = not failure_reasons
+        pbar.set_postfix_str(f"{qid} {'OK' if passed else 'FAIL'}")
         records.append(
             QuestionEvalRecord(
                 id=qid,
@@ -233,6 +248,7 @@ def run_evaluation(
                 settings=cfg,
                 llm=ragas_llm,
                 embeddings=ragas_embeddings,
+                show_progress=show_progress,
             )
             scorecard.ragas_faithfulness = ragas_res.faithfulness
             scorecard.ragas_answer_relevancy = ragas_res.answer_relevancy

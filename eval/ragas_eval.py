@@ -6,6 +6,8 @@ import asyncio
 from dataclasses import dataclass, field
 from typing import Any
 
+from tqdm import tqdm
+
 from cite10.config import Settings, get_settings
 
 
@@ -43,6 +45,8 @@ def build_ragas_judge(settings: Settings | None = None) -> tuple[Any, Any]:
     from ragas.embeddings import HuggingFaceEmbeddings
     from ragas.llms import LiteLLMStructuredLLM
 
+    litellm.suppress_debug_info = True
+
     async def _acompletion_with_retry(**kwargs: Any) -> Any:
         delays = (10.0, 20.0, 35.0, 50.0)
         for attempt in range(len(delays) + 1):
@@ -53,7 +57,9 @@ def build_ragas_judge(settings: Settings | None = None) -> tuple[Any, Any]:
                 is_rl = "429" in msg or "ratelimit" in msg.lower() or "rate limit" in msg.lower()
                 if not is_rl or attempt >= len(delays):
                     raise
-                await asyncio.sleep(_format_retry_wait(msg, delays[attempt]))
+                wait_s = _format_retry_wait(msg, delays[attempt])
+                tqdm.write(f"  [rate-limit] waiting {wait_s:.1f}s before RAGAS retry...")
+                await asyncio.sleep(wait_s)
 
     cfg = settings or get_settings()
     model_str = cfg.eval_llm_model
@@ -77,20 +83,26 @@ async def _score_async(
     *,
     llm: Any,
     embeddings: Any,
+    show_progress: bool = True,
 ) -> RagasEvalSummary:
     from ragas.metrics.collections import AnswerRelevancy, Faithfulness
 
     faithfulness_metric = Faithfulness(llm=llm)
     relevancy_metric = AnswerRelevancy(llm=llm, embeddings=embeddings)
 
-    summary = RagasEvalSummary()
+    active = [s for s in samples if not s.abstained and s.retrieved_contexts]
+    summary = RagasEvalSummary(skipped_abstained=len(samples) - len(active))
     f_scores: list[float] = []
     r_scores: list[float] = []
 
-    for item in samples:
-        if item.abstained or not item.retrieved_contexts:
-            summary.skipped_abstained += 1
-            continue
+    pbar = tqdm(
+        active,
+        desc="RAGAS (Faithfulness & Relevancy)",
+        unit="sample",
+        disable=not show_progress,
+    )
+    for item in pbar:
+        pbar.set_postfix_str(f"{item.question_id} scoring...")
         try:
             f_res = await faithfulness_metric.ascore(
                 user_input=item.question,
@@ -110,8 +122,10 @@ async def _score_async(
                 "faithfulness": f_val,
                 "answer_relevancy": r_val,
             }
+            pbar.set_postfix_str(f"{item.question_id} F={f_val:.2f} R={r_val:.2f}")
         except Exception as exc:
             summary.errors.append(f"{item.question_id}: {exc}")
+            pbar.set_postfix_str(f"{item.question_id} ERR")
 
     if f_scores:
         summary.faithfulness = sum(f_scores) / len(f_scores)
@@ -126,6 +140,7 @@ def evaluate_with_ragas(
     settings: Settings | None = None,
     llm: Any = None,
     embeddings: Any = None,
+    show_progress: bool = True,
 ) -> RagasEvalSummary:
     """Evaluate Faithfulness and AnswerRelevancy over non-abstained samples."""
     if llm is None or embeddings is None:
@@ -136,12 +151,16 @@ def evaluate_with_ragas(
     try:
         asyncio.get_running_loop()
     except RuntimeError:
-        return asyncio.run(_score_async(samples, llm=llm, embeddings=embeddings))
+        return asyncio.run(
+            _score_async(samples, llm=llm, embeddings=embeddings, show_progress=show_progress)
+        )
 
     # Support running inside an existing event loop
     import concurrent.futures
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
         return pool.submit(
-            lambda: asyncio.run(_score_async(samples, llm=llm, embeddings=embeddings))
+            lambda: asyncio.run(
+                _score_async(samples, llm=llm, embeddings=embeddings, show_progress=show_progress)
+            )
         ).result()
