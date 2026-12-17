@@ -49,6 +49,7 @@ class Settings(BaseSettings):
     llm_model: str = "groq/qwen/qwen3-32b"
     eval_llm_model: str = "groq/qwen/qwen3-32b"
     llm_temperature: float = 0.0
+    llm_max_tokens: int = 800
     llm_max_retries: int = 2
 
     # Observability

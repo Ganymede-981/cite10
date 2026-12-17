@@ -46,6 +46,7 @@ def _default_completion(
     model: str,
     messages: list[dict[str, str]],
     temperature: float,
+    max_tokens: int | None = 800,
 ) -> Any:
     import litellm
 
@@ -54,13 +55,18 @@ def _default_completion(
     delays = (5.0, 12.0, 25.0, 45.0)
     for attempt in range(len(delays) + 1):
         try:
-            return litellm.completion(
-                model=model,
-                messages=messages,
-                temperature=temperature,
-            )
+            kwargs: dict[str, Any] = {
+                "model": model,
+                "messages": messages,
+                "temperature": temperature,
+            }
+            if max_tokens is not None:
+                kwargs["max_tokens"] = max_tokens
+            return litellm.completion(**kwargs)
         except Exception as exc:
             msg = str(exc)
+            if "exceed the enforced limit" in msg.lower():
+                raise
             is_rate_limit = (
                 "429" in msg or "ratelimit" in msg.lower() or "rate limit" in msg.lower()
             )
@@ -107,11 +113,14 @@ def complete_structured[T: BaseModel](
     last_raw = ""
 
     for attempt in range(retries + 1):
-        resp = call_fn(
-            model=target_model,
-            messages=messages,
-            temperature=cfg.llm_temperature,
-        )
+        call_kwargs: dict[str, Any] = {
+            "model": target_model,
+            "messages": messages,
+            "temperature": cfg.llm_temperature,
+        }
+        if completion_fn is None:
+            call_kwargs["max_tokens"] = cfg.llm_max_tokens
+        resp = call_fn(**call_kwargs)
         raw = str(resp.choices[0].message.content or "")
         last_raw = raw
         usage = getattr(resp, "usage", None)
