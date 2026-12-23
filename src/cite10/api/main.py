@@ -2,18 +2,27 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import os
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
 from cite10.answer.generate import answer_question
 from cite10.answer.schemas import AnswerResponse
 from cite10.config import Settings, get_settings
-from cite10.db import session_scope
+from cite10.db import get_default_engine, session_scope
+from cite10.index.embed import get_embedder
+from cite10.index.qdrant_store import get_qdrant_client
 from cite10.models import Chunk, Company, CompanyCIK, Filing
+from cite10.query.rerank import get_reranker
 
 DISCLAIMER = "Informational tool over public SEC filings only. Not investment advice."
 
@@ -48,25 +57,62 @@ def create_app(
     *,
     settings: Settings | None = None,
     completion_fn: Callable[..., Any] | None = None,
+    frontend_dist: Path | None = None,
+    preload: bool | None = None,
+    include_root: bool = True,
 ) -> FastAPI:
     """Create configured FastAPI application instance."""
     cfg = settings or get_settings()
+    should_preload = (not os.getenv("PYTEST_CURRENT_TEST")) if preload is None else preload
+    dist_dir = (
+        frontend_dist
+        if frontend_dist is not None
+        else Path(__file__).resolve().parents[3] / "frontend" / "dist"
+    )
+    index_html = dist_dir / "index.html"
+    assets_dir = dist_dir / "assets"
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        if should_preload:
+            get_default_engine()
+            get_qdrant_client(cfg)
+            get_embedder(cfg.dense_model, cfg.sparse_model).embed_query("warmup")
+            get_reranker(cfg)
+        yield
+
     app = FastAPI(
         title="Cite10 API",
         description="Cited question answering over SEC 10-K, 10-Q, and XBRL filings.",
         version="0.1.0",
+        lifespan=lifespan,
     )
+    origins = [o.strip() for o in cfg.cors_origins.split(",") if o.strip()] or ["*"]
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_headers=["*"],
+    )
+    if include_root and assets_dir.is_dir():
+        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="frontend-assets")
 
-    @app.get("/")
-    def root() -> dict[str, Any]:
-        return {
-            "service": "Cite10 API",
-            "docs": "/docs",
-            "endpoints": ["/health", "/companies", "/ask", "/passages/{chunk_id}"],
-            "ui_hint": (
-                "Run the Streamlit UI with: uv run --no-sync streamlit run src/cite10/ui/app.py"
-            ),
-        }
+    if include_root:
+
+        @app.get("/", response_model=None)
+        def root() -> FileResponse | dict[str, Any]:
+            if index_html.is_file():
+                return FileResponse(index_html)
+            return {
+                "service": "Cite10 API",
+                "docs": "/docs",
+                "endpoints": ["/health", "/companies", "/ask", "/passages/{chunk_id}"],
+                "ui_hint": (
+                    "Build frontend/ (npm run build) or run Streamlit: "
+                    "uv run --no-sync streamlit run src/cite10/ui/app.py"
+                ),
+            }
 
     @app.get("/health")
     def health() -> dict[str, Any]:

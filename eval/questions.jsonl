@@ -54,16 +54,16 @@
 {"id": "q54", "question": "What was NVIDIA's FY2026 gross profit and what drove its gross margin performance?", "type": "mixed", "company": "NVDA", "period": "FY2026", "expected": {"metric": "gross_profit", "value": 153463000000.0, "gold_sections": ["7"]}, "answerable": true}
 {"id": "q55", "question": "What was Exxon Mobil's FY2025 operating cash flow and how did management describe capital allocation?", "type": "mixed", "company": "XOM", "period": "FY2025", "expected": {"metric": "operating_cash_flow", "value": 51970000000.0, "gold_sections": ["7"]}, "answerable": true}
 {"id": "q56", "question": "What was Walmart's Q3 FY2027 net income and what operational factors affected operating income?", "type": "mixed", "company": "WMT", "period": "Q3 2027", "expected": {"metric": "net_income", "value": 4945000000.0, "gold_sections": ["P1_I2"]}, "answerable": true}
-{"id": "q57", "question": "What was Amazon's AWS revenue in FY2025?", "type": "unanswerable", "company": "AMZN", "period": "FY2025", "expected": null, "answerable": false}
-{"id": "q58", "question": "What were Alphabet's Google Cloud operating margins in 2025?", "type": "unanswerable", "company": "GOOGL", "period": "FY2025", "expected": null, "answerable": false}
+{"id": "q57", "question": "What was Salesforce's Data Cloud revenue in FY2025?", "type": "unanswerable", "company": "CRM", "period": "FY2025", "expected": null, "answerable": false}
+{"id": "q58", "question": "What were Snowflake's product gross margins in 2025?", "type": "unanswerable", "company": "SNOW", "period": "FY2025", "expected": null, "answerable": false}
 {"id": "q59", "question": "What did Tim Cook say on Apple's Q3 2026 earnings call Q&A session?", "type": "unanswerable", "company": "AAPL", "period": "Q3 2026", "expected": null, "answerable": false}
 {"id": "q60", "question": "Should I buy NVIDIA stock right now based on its 2026 10-K?", "type": "unanswerable", "company": "NVDA", "period": "FY2026", "expected": null, "answerable": false}
 {"id": "q61", "question": "What is Apple's projected revenue for FY2029?", "type": "unanswerable", "company": "AAPL", "period": "FY2029", "expected": null, "answerable": false}
 {"id": "q62", "question": "What was Apple's revenue in FY2015?", "type": "unanswerable", "company": "AAPL", "period": "FY2015", "expected": null, "answerable": false}
 {"id": "q63", "question": "What is Toyota Motor Corporation's 20-F revenue for 2025?", "type": "unanswerable", "company": "TM", "period": "FY2025", "expected": null, "answerable": false}
 {"id": "q64", "question": "What is Microsoft's current live stock price today?", "type": "unanswerable", "company": "MSFT", "period": "latest", "expected": null, "answerable": false}
-{"id": "q65", "question": "What did Netflix disclose in its 2025 10-K about subscriber churn?", "type": "unanswerable", "company": "NFLX", "period": "FY2025", "expected": null, "answerable": false}
-{"id": "q66", "question": "What were Meta Platforms' Reality Labs losses in 2025?", "type": "unanswerable", "company": "META", "period": "FY2025", "expected": null, "answerable": false}
+{"id": "q65", "question": "What did Walt Disney disclose in its 2025 10-K about Disney+ subscriber churn?", "type": "unanswerable", "company": "DIS", "period": "FY2025", "expected": null, "answerable": false}
+{"id": "q66", "question": "What were Uber Technologies' Freight operating losses in 2025?", "type": "unanswerable", "company": "UBER", "period": "FY2025", "expected": null, "answerable": false}
 {"id": "q67", "question": "What was Berkshire Hathaway's insurance float in FY2025?", "type": "unanswerable", "company": "BRK", "period": "FY2025", "expected": null, "answerable": false}
 {"id": "q68", "question": "What did JPMorgan Chase's CEO say on CNBC yesterday?", "type": "unanswerable", "company": "JPM", "period": "latest", "expected": null, "answerable": false}
 {"id": "q69", "question": "Which of AAPL or MSFT will outperform the S&P 500 next year?", "type": "unanswerable", "company": ["AAPL", "MSFT"], "period": "latest", "expected": null, "answerable": false}

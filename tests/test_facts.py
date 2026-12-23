@@ -8,7 +8,7 @@ from cite10.config import Settings
 from cite10.db import Base, create_db_engine, get_session_factory
 from cite10.facts.concepts import lookup_latest_fact, normalize_metric
 from cite10.facts.load_xbrl import load_all_xbrl_facts
-from cite10.ingest.entities import seed_pilot_companies
+from cite10.ingest.entities import sync_configured_companies
 
 
 def test_xbrl_load_duration_ytd_and_restatement(tmp_path: Path) -> None:
@@ -80,7 +80,7 @@ def test_xbrl_load_duration_ytd_and_restatement(tmp_path: Path) -> None:
     (data_dir / "xbrl" / "CIK0000320193.json").write_text(json.dumps(sample_xbrl), encoding="utf-8")
 
     with factory() as session:
-        seed_pilot_companies(session)
+        sync_configured_companies(session, settings)
         # Seed a 10-K filing so AAPL FY-end month resolves to 9
         from cite10.models import Filing
 

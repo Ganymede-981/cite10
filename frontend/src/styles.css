@@ -1,0 +1,100 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+[hidden] {
+  display: none !important;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Scrollbar styling for matte graphite terminal */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #0A0C0F;
+}
+::-webkit-scrollbar-thumb {
+  background: #1F2530;
+  border-radius: 2px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #2E3746;
+}
+
+/* Markdown prose rules */
+.cite10-prose {
+  color: #ECEFF4;
+  font-size: 14px;
+  line-height: 22px;
+  max-width: 70ch;
+}
+.cite10-prose p {
+  margin-bottom: 10px;
+}
+.cite10-prose p:last-child {
+  margin-bottom: 0;
+}
+.cite10-prose strong {
+  color: #ECEFF4;
+  font-weight: 600;
+}
+.cite10-prose ul,
+.cite10-prose ol {
+  margin: 8px 0 12px 18px;
+}
+.cite10-prose ul {
+  list-style-type: disc;
+}
+.cite10-prose ol {
+  list-style-type: decimal;
+}
+.cite10-prose li {
+  margin-bottom: 4px;
+  color: #ECEFF4;
+}
+.cite10-prose h1,
+.cite10-prose h2,
+.cite10-prose h3 {
+  font-weight: 600;
+  color: #ECEFF4;
+  margin: 14px 0 6px;
+  font-size: 15px;
+}
+.cite10-prose code {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 12px;
+  background: #151921;
+  border: 1px solid #1F2530;
+  padding: 1px 4px;
+  border-radius: 2px;
+}
+.cite10-prose table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 12px 0;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 12px;
+  border: 1px solid #1F2530;
+}
+.cite10-prose th {
+  background: #151921;
+  color: #94A3B8;
+  font-weight: 500;
+  text-align: left;
+  padding: 6px 10px;
+  border-bottom: 1px solid #1F2530;
+}
+.cite10-prose td {
+  padding: 6px 10px;
+  border-bottom: 1px solid #1F2530;
+  color: #ECEFF4;
+  font-variant-numeric: tabular-nums;
+}
+.cite10-prose tr:nth-child(even) td {
+  background: #141820;
+}

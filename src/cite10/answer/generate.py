@@ -60,7 +60,18 @@ _GRADER_SYSTEM = """Decide if the retrieved SEC filing chunks can answer the use
 If they cannot, set `sufficient=false` and optionally suggest a sharper `rewritten_query`."""
 
 
-def _format_context(facts: list[FactRecord], chunks: list[RetrievedChunk]) -> str:
+def _estimate_bpe_tokens(text: str) -> int:
+    """Conservative BPE token estimate accounting for pipe/digit-heavy Markdown tables."""
+    return max(1, int(max(len(text.split()) * 1.4, len(text) / 3.4) + 0.5))
+
+
+def _format_context_budgeted(
+    facts: list[FactRecord],
+    chunks: list[RetrievedChunk],
+    *,
+    max_context_tokens: int | None = None,
+) -> tuple[str, list[RetrievedChunk]]:
+    """Format facts + top-ranked chunks within an input token budget."""
     parts: list[str] = []
     if facts:
         parts.append("=== SQL XBRL FACTS ===")
@@ -72,15 +83,40 @@ def _format_context(facts: list[FactRecord], chunks: list[RetrievedChunk]) -> st
                 f"period={f.period_start or 'instant'}..{f.period_end} | "
                 f"filed={f.filed} | acc={f.accession}"
             )
+
+    used_chunks: list[RetrievedChunk] = []
     if chunks:
         parts.append("=== FILING CHUNKS ===")
+        used_tokens = _estimate_bpe_tokens("\n\n".join(parts))
         for ch in chunks:
-            parts.append(
+            entry = (
                 f"[CHUNK:{ch.chunk_id}] ({ch.company_id} {ch.form} "
                 f"FY{ch.fiscal_year} {ch.fiscal_period} "
                 f"Item {ch.section_item})\n{ch.text}"
             )
-    return "\n\n".join(parts)
+            entry_tokens = _estimate_bpe_tokens(entry)
+            if max_context_tokens is not None and used_tokens + entry_tokens > max_context_tokens:
+                if not used_chunks:
+                    char_budget = max(800, int((max_context_tokens - used_tokens) * 3.0))
+                    trimmed_text = ch.text[:char_budget]
+                    entry = (
+                        f"[CHUNK:{ch.chunk_id}] ({ch.company_id} {ch.form} "
+                        f"FY{ch.fiscal_year} {ch.fiscal_period} "
+                        f"Item {ch.section_item})\n{trimmed_text}"
+                    )
+                    parts.append(entry)
+                    used_chunks.append(ch)
+                break
+            parts.append(entry)
+            used_chunks.append(ch)
+            used_tokens += entry_tokens
+
+    return "\n\n".join(parts), used_chunks
+
+
+def _format_context(facts: list[FactRecord], chunks: list[RetrievedChunk]) -> str:
+    ctx, _ = _format_context_budgeted(facts, chunks, max_context_tokens=None)
+    return ctx
 
 
 def _build_citations(
@@ -256,7 +292,6 @@ def answer_question(
 
     def node_generate(state: _QAState) -> _QAState:
         rc = state["routed"]
-        ctx = _format_context(rc.facts, rc.chunks)
         repair_note = ""
         if errs := state.get("verify_errors"):
             repair_note = (
@@ -264,6 +299,15 @@ def answer_question(
                 + "\n- ".join(errs)
                 + "\nFix all citation IDs and numeric claims, or abstain."
             )
+        budget = cfg.llm_max_context_tokens - (
+            _estimate_bpe_tokens(repair_note) if repair_note else 0
+        )
+        ctx, used_chunks = _format_context_budgeted(
+            rc.facts,
+            rc.chunks,
+            max_context_tokens=max(1200, budget),
+        )
+        rc.chunks = used_chunks
         prompt = f"Question: {state['question']}\n\nContext:\n{ctx}{repair_note}"
         res = complete_structured(
             prompt=prompt,

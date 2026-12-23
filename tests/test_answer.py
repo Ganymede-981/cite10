@@ -10,7 +10,7 @@ from cite10.answer.schemas import LLMAnswerDraft, LLMClaim
 from cite10.answer.verify import verify_draft
 from cite10.config import Settings
 from cite10.db import Base, create_db_engine, get_session_factory
-from cite10.ingest.entities import seed_pilot_companies
+from cite10.ingest.entities import sync_configured_companies
 from cite10.models import Filing
 from cite10.query.retrieve import RetrievedChunk
 from cite10.query.router import FactRecord, RoutedContext
@@ -105,7 +105,7 @@ def test_langgraph_repairs_bad_citation_and_abstains_on_oos(tmp_path: Path) -> N
     settings = Settings(_env_file=None)
 
     with factory() as session:
-        seed_pilot_companies(session)
+        sync_configured_companies(session, settings)
         session.add(
             Filing(
                 accession="0000320193-26-000026",
@@ -238,5 +238,60 @@ def test_default_completion_retries_on_429(monkeypatch) -> None:
         temperature=0.0,
     )
     assert calls == 2
-    assert slept == [5.0]
+    assert slept == [3.5]
     assert res.choices[0].message.content == '{"ok": true}'
+
+    # 503 UNAVAILABLE immediately fails over to fallback_model without sleeping
+    models_seen: list[str] = []
+    slept.clear()
+
+    def fail_503_then_ok(**kwargs):
+        models_seen.append(kwargs["model"])
+        if len(models_seen) == 1:
+            raise RuntimeError("503 UNAVAILABLE: This model is currently experiencing high demand.")
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content='{"ok": true}'))]
+        )
+
+    monkeypatch.setattr(litellm, "completion", fail_503_then_ok)
+    res2 = llm_mod._default_completion(
+        model="gemini/gemini-3.5-flash-lite",
+        messages=[{"role": "user", "content": "hi"}],
+        temperature=0.0,
+        fallback_model="gemini/gemini-2.5-flash",
+    )
+    assert models_seen == ["gemini/gemini-3.5-flash-lite", "gemini/gemini-2.5-flash"]
+    assert slept == []
+    assert res2.choices[0].message.content == '{"ok": true}'
+
+
+def test_context_budget_caps_oversized_chunks_and_fast_fails_itpm(monkeypatch) -> None:
+    import litellm
+    import pytest
+
+    from cite10 import llm as llm_mod
+    from cite10.answer.generate import _estimate_bpe_tokens, _format_context_budgeted
+
+    big_chunks = [_chunk(f"c{i}", ("Revenue grew across segments. " * 120)) for i in range(10)]
+    ctx, used = _format_context_budgeted([], big_chunks, max_context_tokens=2000)
+    assert len(used) < len(big_chunks)
+    assert len(used) >= 1
+    assert _estimate_bpe_tokens(ctx) <= 2200
+
+    slept: list[float] = []
+
+    def fail_too_large(**_kwargs):
+        raise RuntimeError(
+            "RateLimitError: Request too large for model on ITPM: Limit 7000, Requested 9359."
+        )
+
+    monkeypatch.setattr(litellm, "completion", fail_too_large)
+    monkeypatch.setattr(llm_mod.time, "sleep", lambda s: slept.append(s))
+
+    with pytest.raises(RuntimeError, match="Request too large"):
+        llm_mod._default_completion(
+            model="groq/qwen/qwen3.8-27b",
+            messages=[{"role": "user", "content": "hi"}],
+            temperature=0.0,
+        )
+    assert slept == []

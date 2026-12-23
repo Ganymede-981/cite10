@@ -1,3 +1,15 @@
+---
+title: Cite10
+emoji: 📄
+colorFrom: slate
+colorTo: green
+sdk: gradio
+python_version: "3.12"
+app_file: app.py
+pinned: false
+license: mit
+---
+
 # Cite10
 
 Cited question answering over SEC EDGAR **10-K**, **10-Q**, and **XBRL** filings. Every claim is linked back to its filing accession, fiscal period, section/table, character offsets, and original SEC URL—and the system abstains when evidence is missing.

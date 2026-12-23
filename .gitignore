@@ -14,7 +14,7 @@ data/
 models/
 eval/runs/
 
-# Python / Tooling
+# Python / Frontend Tooling
 __pycache__/
 *.py[cod]
 *$py.class
@@ -22,6 +22,7 @@ __pycache__/
 .eggs/
 dist/
 build/
+node_modules/
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/

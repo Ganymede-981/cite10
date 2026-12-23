@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cite10 — SEC EDGAR Research Workstation</title>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+</head>
+<body class="bg-canvas text-on-canvas font-body antialiased selection:bg-verified-tint selection:text-on-verified-tint">
+
+  <div id="app-root" class="h-screen overflow-hidden flex flex-col bg-canvas text-on-canvas">
+
+    <!-- 0. TOP UTILITY HEADER (44px) -->
+    <header class="h-[44px] shrink-0 bg-panel border-b border-border px-md flex items-center justify-between select-none z-20">
+      <div class="flex items-center gap-md min-w-0">
+        <button id="btn-toggle-left" type="button" aria-label="Toggle SEC Filing Coverage" class="inline-flex items-center justify-center w-7 h-7 rounded-sm bg-surface text-on-surface-secondary border border-border hover:border-border-hover hover:text-on-surface transition-colors duration-state-change">
+          <i data-lucide="panel-left" class="w-3.5 h-3.5" stroke-width="1.5"></i>
+        </button>
+        <div class="flex items-center gap-sm">
+          <span class="font-title text-title-sm font-semibold text-on-canvas">Cite10</span>
+        </div>
+        <div class="w-px h-4 bg-border"></div>
+        <div id="api-status-indicator" class="flex items-center gap-sm min-w-0">
+          <span id="api-status-dot" class="inline-block w-2 h-2 rounded-xs bg-on-surface-secondary shrink-0"></span>
+          <span id="api-status-text" class="font-label text-label-md text-on-surface-secondary truncate">SEC EDGAR Index</span>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-sm relative">
+        <button id="btn-quick-jump" type="button" class="inline-flex items-center gap-sm px-sm py-xs rounded-sm bg-surface text-on-surface-secondary border border-border hover:border-border-hover hover:text-on-surface transition-colors duration-state-change">
+          <i data-lucide="search" class="w-3.5 h-3.5" stroke-width="1.5"></i>
+          <span class="font-label text-label-sm">Jump to Ticker</span>
+          <kbd class="font-label text-label-sm px-xs rounded-xs bg-canvas border border-border text-on-surface-secondary">⌘K</kbd>
+        </button>
+
+        <button id="btn-clear-thread" type="button" class="inline-flex items-center gap-xs px-sm py-xs rounded-sm bg-surface text-on-surface-secondary border border-border hover:border-border-hover hover:text-on-surface transition-colors duration-state-change">
+          <i data-lucide="trash-2" class="w-3.5 h-3.5" stroke-width="1.5"></i>
+          <span class="font-label text-label-sm hidden sm:inline">New Thread</span>
+        </button>
+
+        <div class="relative">
+          <button id="btn-api-settings" type="button" aria-expanded="false" aria-haspopup="true" class="inline-flex items-center gap-xs px-sm py-xs rounded-sm bg-surface text-on-surface-secondary border border-border hover:border-border-hover hover:text-on-surface transition-colors duration-state-change">
+            <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5" stroke-width="1.5"></i>
+            <span class="font-label text-label-sm hidden sm:inline">Data Source</span>
+          </button>
+
+          <!-- Endpoint Config Popover -->
+          <div id="api-settings-popover" hidden class="absolute right-0 top-[36px] w-[320px] bg-panel border border-border rounded-md p-md z-50">
+            <div class="flex items-center justify-between mb-sm">
+              <span class="font-title text-title-sm text-on-surface">Data Source Endpoint</span>
+              <button id="btn-close-popover" type="button" aria-label="Close endpoint settings" class="text-on-surface-secondary hover:text-on-surface">
+                <i data-lucide="x" class="w-3.5 h-3.5" stroke-width="1.5"></i>
+              </button>
+            </div>
+            <label class="flex flex-col gap-xs mb-md">
+              <span class="font-label text-label-sm text-on-surface-secondary">Service Base URL</span>
+              <input id="input-api-url" type="url" placeholder="http://localhost:8000" class="w-full px-sm py-xs rounded-sm bg-surface text-on-surface font-body text-body-sm border border-border focus:border-border-hover focus:outline-none focus:ring-0">
+            </label>
+            <div class="flex items-center justify-between gap-sm">
+              <button id="btn-reset-api-url" type="button" class="px-sm py-xs rounded-sm bg-surface text-on-surface-secondary border border-border hover:border-border-hover font-label text-label-sm">
+                Reset Default
+              </button>
+              <button id="btn-save-api-url" type="button" class="px-md py-xs rounded-sm bg-primary text-on-primary font-label text-label-sm hover:opacity-90">
+                Save &amp; Connect
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <button id="btn-toggle-right" type="button" aria-label="Toggle Source Inspector" class="inline-flex items-center justify-center w-7 h-7 rounded-sm bg-surface text-on-surface-secondary border border-border hover:border-border-hover hover:text-on-surface transition-colors duration-state-change">
+          <i data-lucide="panel-right" class="w-3.5 h-3.5" stroke-width="1.5"></i>
+        </button>
+      </div>
+    </header>
+
+    <!-- MAIN 3-ZONE WORKSTATION -->
+    <div class="flex-1 flex min-h-0 overflow-hidden">
+
+      <!-- 1. LEFT RAIL (270px collapsible) — SEC FILING COVERAGE LEDGER -->
+      <aside id="left-rail" class="w-[270px] shrink-0 bg-panel border-r border-border flex flex-col min-h-0">
+        <div class="p-md border-b border-border flex flex-col gap-sm">
+          <div class="flex items-center justify-between">
+            <span class="font-label text-label-md text-on-surface-secondary">Filing Coverage</span>
+            <span id="ledger-count-badge" class="font-mono text-mono-xs text-on-surface-secondary tabular-nums">--</span>
+          </div>
+
+          <div class="relative flex items-center">
+            <span aria-hidden="true" class="absolute left-sm text-on-surface-muted pointer-events-none flex items-center">
+              <i data-lucide="search" class="w-3.5 h-3.5" stroke-width="1.5"></i>
+            </span>
+            <input id="input-ledger-search" type="search" placeholder="Filter ticker or sector..." class="w-full pl-[28px] pr-sm py-xs rounded-sm bg-surface text-on-surface font-body text-body-sm border border-border placeholder:text-on-surface-muted focus:border-border-hover focus:outline-none focus:ring-0">
+          </div>
+
+          <!-- Compact Sector Filter Tabs -->
+          <div id="sector-tabs" class="flex flex-wrap gap-xs" role="tablist" aria-label="Sector filter">
+            <button type="button" data-sector="All" class="sector-tab px-xs py-xs rounded-xs font-label text-label-sm border border-border-hover bg-surface text-on-surface">All</button>
+            <button type="button" data-sector="Technology" class="sector-tab px-xs py-xs rounded-xs font-label text-label-sm border border-border bg-panel text-on-surface-secondary hover:border-border-hover">Tech</button>
+            <button type="button" data-sector="Financials" class="sector-tab px-xs py-xs rounded-xs font-label text-label-sm border border-border bg-panel text-on-surface-secondary hover:border-border-hover">Fin</button>
+            <button type="button" data-sector="Healthcare" class="sector-tab px-xs py-xs rounded-xs font-label text-label-sm border border-border bg-panel text-on-surface-secondary hover:border-border-hover">Health</button>
+            <button type="button" data-sector="Energy" class="sector-tab px-xs py-xs rounded-xs font-label text-label-sm border border-border bg-panel text-on-surface-secondary hover:border-border-hover">Energy</button>
+            <button type="button" data-sector="Consumer" class="sector-tab px-xs py-xs rounded-xs font-label text-label-sm border border-border bg-panel text-on-surface-secondary hover:border-border-hover">Cons</button>
+          </div>
+        </div>
+
+        <div id="company-ledger-list" class="flex-1 overflow-y-auto divide-y divide-border">
+          <div class="p-lg flex flex-col gap-sm">
+            <span class="font-title text-title-sm text-on-surface">Coverage Index</span>
+            <p class="font-body text-body-sm text-on-surface-secondary">Connecting to indexed SEC companies...</p>
+            <button id="btn-retry-companies" type="button" class="self-start inline-flex items-center gap-xs px-sm py-xs rounded-sm bg-surface text-on-surface border border-border hover:border-border-hover font-label text-label-sm">
+              <i data-lucide="refresh-cw" class="w-3 h-3" stroke-width="1.5"></i>
+              <span>Refresh Index</span>
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      <!-- 2. CENTER WORKSPACE — RESEARCH THREAD & QUERY COMPOSER -->
+      <main class="flex-1 flex flex-col min-w-0 min-h-0 bg-canvas">
+
+        <div id="thread-scroll-area" class="flex-1 overflow-y-auto px-xl py-xl flex flex-col">
+
+          <!-- Empty State Launchpad -->
+          <section id="empty-launchpad" class="max-w-[720px] w-full mx-auto my-auto flex flex-col gap-xl py-xl">
+            <div class="flex flex-col gap-xs">
+              <h1 class="font-title text-title-lg text-on-canvas">Finance research</h1>
+              <p class="font-body text-body-md text-on-surface-secondary">Ask a question across indexed 10-K, 10-Q, and XBRL filings with line-level citations.</p>
+            </div>
+
+            <!-- Main Highlight: Centered Chatbox -->
+            <form id="hero-query-form" class="w-full flex flex-col gap-md bg-surface border border-border-hover focus-within:border-primary rounded-md p-md transition-colors duration-state-change">
+              <textarea id="hero-query-input" rows="3" placeholder="Ask about revenue, gross margin drivers, segment performance, or risk disclosures..." class="w-full bg-transparent border-0 text-on-surface font-body text-body-md placeholder:text-on-surface-muted focus:ring-0 resize-none p-xs"></textarea>
+              <div class="flex items-center justify-between pt-xs border-t border-border">
+                <span class="font-label text-label-sm text-on-surface-secondary">10-K · 10-Q · XBRL Verified</span>
+                <div class="flex items-center gap-sm">
+                  <span class="font-label text-label-sm text-on-surface-secondary hidden sm:inline">Press Enter to ask</span>
+                  <button type="submit" class="inline-flex items-center gap-xs px-md py-xs rounded-sm bg-primary text-on-primary font-label text-label-md hover:opacity-90">
+                    <i data-lucide="arrow-up" class="w-3.5 h-3.5" stroke-width="1.5"></i>
+                    <span>Ask</span>
+                  </button>
+                </div>
+              </div>
+            </form>
+
+            <!-- Suggested Prompt Grid -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-md">
+              <button type="button" data-template="What was Apple&#39;s revenue in FY2026?" class="template-card text-left p-md rounded-sm bg-panel border border-border hover:border-border-hover transition-colors duration-state-change flex flex-col gap-xs">
+                <span class="font-label text-label-sm text-on-verified-tint">XBRL Numeric</span>
+                <span class="font-body text-body-sm text-on-surface">What was Apple&#39;s revenue in FY2026?</span>
+              </button>
+
+              <button type="button" data-template="What drove Apple&#39;s Products and Services gross margin performance in FY2026?" class="template-card text-left p-md rounded-sm bg-panel border border-border hover:border-border-hover transition-colors duration-state-change flex flex-col gap-xs">
+                <span class="font-label text-label-sm text-on-surface-secondary">MD&amp;A Driver</span>
+                <span class="font-body text-body-sm text-on-surface">What drove Apple&#39;s Products and Services gross margin performance in FY2026?</span>
+              </button>
+
+              <button type="button" data-template="Compare NVIDIA and AMD semiconductor demand and risk disclosures" class="template-card text-left p-md rounded-sm bg-panel border border-border hover:border-border-hover transition-colors duration-state-change flex flex-col gap-xs">
+                <span class="font-label text-label-sm text-on-surface-secondary">Cross-Company Compare</span>
+                <span class="font-body text-body-sm text-on-surface">Compare NVIDIA and AMD semiconductor demand and risk disclosures</span>
+              </button>
+
+              <button type="button" data-template="What was Berkshire Hathaway&#39;s insurance float in FY2025?" class="template-card text-left p-md rounded-sm bg-panel border border-border hover:border-border-hover transition-colors duration-state-change flex flex-col gap-xs">
+                <span class="font-label text-label-sm text-on-abstention-tint">Abstention Guard</span>
+                <span class="font-body text-body-sm text-on-surface">What was Berkshire Hathaway&#39;s insurance float in FY2025?</span>
+              </button>
+            </div>
+          </section>
+
+          <!-- Thread Container -->
+          <div id="thread-messages" hidden class="max-w-[760px] w-full mx-auto flex flex-col gap-xl"></div>
+
+        </div>
+
+        <!-- Bottom Query Dock (shown when thread is active) -->
+        <div id="bottom-query-dock" hidden class="shrink-0 border-t border-border bg-panel px-xl py-md">
+          <form id="query-form" class="max-w-[760px] mx-auto flex items-end gap-sm bg-surface border border-border focus-within:border-border-hover rounded-md p-sm transition-colors duration-state-change">
+            <textarea id="query-input" rows="1" placeholder="Ask a follow-up question..." class="flex-1 bg-transparent border-0 text-on-surface font-body text-body-md placeholder:text-on-surface-muted focus:ring-0 resize-none max-h-[160px] py-xs px-xs"></textarea>
+            <div class="flex items-center gap-xs shrink-0">
+              <span class="font-label text-label-sm text-on-surface-secondary hidden sm:inline">Enter ↵</span>
+              <button id="btn-submit-query" type="submit" class="inline-flex items-center gap-xs px-md py-xs rounded-sm bg-primary text-on-primary font-label text-label-md hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed">
+                <i data-lucide="arrow-up" class="w-3.5 h-3.5" stroke-width="1.5"></i>
+                <span>Ask</span>
+              </button>
+            </div>
+          </form>
+        </div>
+
+      </main>
+
+      <!-- Resizable Handle -->
+      <div id="right-resizer" class="w-[4px] shrink-0 bg-canvas hover:bg-border-hover cursor-col-resize transition-colors duration-state-change"></div>
+
+      <!-- 3. RIGHT INSPECTOR PANE (420px resizable/collapsible) -->
+      <aside id="right-inspector" class="w-[420px] shrink-0 bg-panel border-l border-border flex flex-col min-h-0">
+        <!-- Header Bar -->
+        <div class="p-md border-b border-border flex items-center justify-between gap-sm">
+          <div class="flex flex-col min-w-0">
+            <span class="font-label text-label-md text-on-surface-secondary">Source Inspector</span>
+            <span id="inspector-provenance-title" class="font-title text-title-sm text-on-surface truncate">No citation selected</span>
+          </div>
+          <button id="btn-close-inspector" type="button" aria-label="Collapse Source Inspector" class="inline-flex items-center justify-center w-7 h-7 rounded-sm bg-surface text-on-surface-secondary border border-border hover:border-border-hover hover:text-on-surface">
+            <i data-lucide="x" class="w-3.5 h-3.5" stroke-width="1.5"></i>
+          </button>
+        </div>
+
+        <!-- Provenance Strip -->
+        <div id="inspector-meta-strip" hidden class="px-md py-sm border-b border-border bg-surface flex flex-col gap-xs">
+          <div class="flex items-center justify-between gap-sm">
+            <span class="font-label text-label-sm text-on-surface-secondary">Accession</span>
+            <div class="flex items-center gap-xs">
+              <span id="inspector-accession" class="font-mono text-mono-xs text-on-surface tabular-nums">--</span>
+              <button id="btn-copy-accession" type="button" aria-label="Copy accession ID" class="text-on-surface-secondary hover:text-on-surface">
+                <i data-lucide="copy" class="w-3 h-3" stroke-width="1.5"></i>
+              </button>
+            </div>
+          </div>
+          <div class="flex items-center justify-between gap-sm">
+            <span class="font-label text-label-sm text-on-surface-secondary">Source Type</span>
+            <span id="inspector-kind" class="font-label text-label-sm text-on-verified-tint">--</span>
+          </div>
+          <div id="inspector-span-row" class="flex items-center justify-between gap-sm">
+            <span class="font-label text-label-sm text-on-surface-secondary">Character Span</span>
+            <span id="inspector-char-span" class="font-mono text-mono-xs text-on-surface-secondary tabular-nums">--</span>
+          </div>
+        </div>
+
+        <!-- Passage Content -->
+        <div id="inspector-body" class="flex-1 overflow-y-auto p-md">
+          <div class="h-full flex flex-col items-start justify-center gap-sm text-on-surface-secondary p-md">
+            <i data-lucide="file-text" class="w-5 h-5" stroke-width="1.5"></i>
+            <p class="font-body text-body-sm text-on-surface-secondary">
+              Select a citation or claim source to view the original SEC filing passage or XBRL fact.
+            </p>
+          </div>
+        </div>
+
+        <!-- Bottom Pinned Action -->
+        <div id="inspector-footer" hidden class="shrink-0 p-md border-t border-border bg-panel">
+          <a id="inspector-edgar-link" href="#" target="_blank" rel="noreferrer" class="w-full inline-flex items-center justify-center gap-sm px-md py-sm rounded-sm bg-surface text-on-surface font-label text-label-md border border-border hover:border-border-hover transition-colors duration-state-change">
+            <span>Inspect Original Filing on SEC EDGAR</span>
+            <i data-lucide="arrow-up-right" class="w-3.5 h-3.5 text-on-surface-secondary" stroke-width="1.5"></i>
+          </a>
+        </div>
+      </aside>
+
+    </div>
+
+    <!-- 4. BOTTOM TERMINAL STATUS BAR (28px) -->
+    <footer class="h-[28px] shrink-0 bg-panel border-t border-border px-md flex items-center justify-between select-none">
+      <div class="flex items-center gap-md min-w-0">
+        <span id="status-model-info" class="font-label text-label-sm text-on-surface-secondary truncate">Cite10 Research · Public SEC EDGAR Filings</span>
+      </div>
+      <span class="font-label text-label-sm text-on-surface-secondary truncate">Informational use from public SEC filings only. Not investment advice.</span>
+    </footer>
+
+  </div>
+
+  <!-- ⌘K Quick Ticker Jump Modal -->
+  <div id="quick-jump-modal" hidden class="fixed inset-0 bg-canvas/80 flex items-start justify-center pt-[12vh] z-50" role="dialog" aria-modal="true" aria-label="Quick Ticker Jump">
+    <div class="w-full max-w-[460px] bg-panel border border-border rounded-md overflow-hidden">
+      <div class="p-sm border-b border-border flex items-center gap-sm bg-surface">
+        <i data-lucide="search" class="w-4 h-4 text-on-surface-secondary" stroke-width="1.5"></i>
+        <input id="quick-jump-input" type="text" placeholder="Type ticker or company name..." class="flex-1 bg-transparent border-0 text-on-surface font-body text-body-sm placeholder:text-on-surface-muted focus:ring-0">
+        <button id="btn-close-quick-jump" type="button" class="font-label text-label-sm text-on-surface-secondary px-xs py-xs border border-border rounded-xs">ESC</button>
+      </div>
+      <div id="quick-jump-results" class="max-h-[300px] overflow-y-auto divide-y divide-border"></div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

@@ -11,7 +11,7 @@ from cite10.db import Base, create_db_engine, get_session_factory
 from cite10.index.chunker import chunk_parsed_filing
 from cite10.index.embed import SparseVec
 from cite10.index.qdrant_store import DENSE_DIM, index_all_filings
-from cite10.ingest.entities import seed_pilot_companies
+from cite10.ingest.entities import sync_configured_companies
 from cite10.models import Filing
 
 
@@ -82,7 +82,7 @@ def test_incremental_indexing_and_boilerplate_dedupe(tmp_path: Path) -> None:
     unique_q3 = "Third quarter revenue increased 12% driven by AI server demand."
 
     with factory() as session:
-        seed_pilot_companies(session)
+        sync_configured_companies(session, settings)
         for acc, fdate, fper, body in [
             ("0000320193-26-000020", dt.date(2026, 7, 31), "Q3", shared_risk),
             ("0000320193-26-000013", dt.date(2026, 5, 1), "Q2", f"{shared_risk}\n\n{unique_q3}"),

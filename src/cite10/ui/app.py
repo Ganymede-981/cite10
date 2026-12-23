@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 import os
+import sys
+from pathlib import Path
 
 import requests
 import streamlit as st
-from sqlalchemy import select
 
-from cite10.answer.generate import answer_question
-from cite10.answer.schemas import AnswerResponse
-from cite10.config import get_settings
-from cite10.db import session_scope
-from cite10.models import Company, Filing
+_SRC_DIR = str(Path(__file__).resolve().parents[2])
+if _SRC_DIR not in sys.path:
+    sys.path.insert(0, _SRC_DIR)
+
+from cite10.answer.schemas import AnswerResponse  # noqa: E402
+from cite10.config import get_settings  # noqa: E402
 
 st.set_page_config(
     page_title="Cite10 — Cited SEC Filing Q&A",
@@ -28,11 +30,38 @@ SAMPLE_QUESTIONS = [
     "What was Apple's revenue in FY2026?",
     "What drove Apple's Products and Services gross margin performance in FY2026?",
     "How did Apple's gross margin commentary change over the last 4 quarters?",
-    "What was Amazon's AWS revenue in FY2025?",
+    "What was Berkshire Hathaway's insurance float in FY2025?",
 ]
 
 
+def _api_base_url() -> str:
+    return os.getenv("CITE10_API_URL", "").strip().rstrip("/")
+
+
 def _load_coverage_rows() -> list[dict]:
+    api_url = _api_base_url()
+    if api_url:
+        try:
+            resp = requests.get(f"{api_url}/companies", timeout=20)
+            resp.raise_for_status()
+            return [
+                {
+                    "ticker": row["primary_ticker"],
+                    "name": row["name"],
+                    "filings": row["total_filings"],
+                    "indexed": row["indexed_filings"],
+                }
+                for row in resp.json()
+            ]
+        except Exception as exc:
+            st.warning(f"Could not fetch company coverage from API: {exc}")
+            return []
+
+    from sqlalchemy import select
+
+    from cite10.db import session_scope
+    from cite10.models import Company, Filing
+
     with session_scope() as session:
         cos = session.scalars(select(Company).order_by(Company.company_id)).all()
         rows: list[dict] = []
@@ -49,13 +78,31 @@ def _load_coverage_rows() -> list[dict]:
         return rows
 
 
+def _load_runtime_health(settings_llm: str, settings_reranker: str) -> tuple[str, str]:
+    api_url = _api_base_url()
+    if not api_url:
+        return settings_llm, settings_reranker
+    try:
+        resp = requests.get(f"{api_url}/health", timeout=15)
+        resp.raise_for_status()
+        data = resp.json()
+        return str(data.get("llm_model", settings_llm)), str(
+            data.get("reranker_backend", settings_reranker)
+        )
+    except Exception:
+        return settings_llm, settings_reranker
+
+
 def _run_query(question: str) -> AnswerResponse:
-    api_url = os.getenv("CITE10_API_URL", "").strip()
+    api_url = _api_base_url()
     if api_url:
-        resp = requests.post(f"{api_url.rstrip('/')}/ask", json={"question": question}, timeout=90)
+        resp = requests.post(f"{api_url}/ask", json={"question": question}, timeout=90)
         if not resp.ok:
             raise RuntimeError(resp.json().get("detail", resp.text))
         return AnswerResponse.model_validate(resp.json())
+
+    from cite10.answer.generate import answer_question
+    from cite10.db import session_scope
 
     settings = get_settings()
     with session_scope() as session:
@@ -75,8 +122,11 @@ def main() -> None:
 
         st.divider()
         st.subheader("Runtime Config")
-        st.text(f"LLM: {settings.llm_model}")
-        st.text(f"Reranker: {settings.reranker_backend}")
+        llm_name, reranker_name = _load_runtime_health(
+            settings.llm_model, settings.reranker_backend
+        )
+        st.text(f"LLM: {llm_name}")
+        st.text(f"Reranker: {reranker_name}")
 
     col_q, col_btn = st.columns([5, 1])
     if "question_input" not in st.session_state:

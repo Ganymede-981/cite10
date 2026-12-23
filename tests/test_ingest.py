@@ -11,8 +11,13 @@ from cite10.config import Settings
 from cite10.db import Base, create_db_engine, get_session_factory
 from cite10.ingest.completeness import check_completeness
 from cite10.ingest.download import run_ingest
-from cite10.ingest.entities import get_company_ciks, resolve_company_id, seed_pilot_companies
-from cite10.models import Filing
+from cite10.ingest.entities import (
+    get_company_ciks,
+    onboard_company_from_edgar,
+    resolve_company_id,
+    sync_configured_companies,
+)
+from cite10.models import Company, Filing
 
 
 def _make_settings(tmp_path: Path) -> Settings:
@@ -32,12 +37,78 @@ def test_seed_entities_and_xom_dual_cik(tmp_path: Path) -> None:
     session_factory = get_session_factory(engine)
 
     with session_factory() as session:
-        seed_pilot_companies(session)
-        seed_pilot_companies(session)  # idempotent
+        sync_configured_companies(session, settings)
+        sync_configured_companies(session, settings)  # idempotent
         xom_ciks = {c.cik for c in get_company_ciks(session, "XOM")}
         assert xom_ciks == {34088, 2115436}
         assert resolve_company_id(session, "Apple Inc.") == "AAPL"
         assert resolve_company_id(session, "ExxonMobil") == "XOM"
+
+
+def test_onboard_company_from_edgar_and_stateless_skip(tmp_path: Path, monkeypatch) -> None:
+    cfg_path = tmp_path / "companies.json"
+    cfg_path.write_text("[]", encoding="utf-8")
+    data_dir = tmp_path / "data"
+    settings = Settings(
+        _env_file=None,
+        sec_user_agent="Cite10 TestSuite test@cite10.dev",
+        cite10_data_dir=data_dir,
+        companies_config_path=cfg_path,
+        cite10_db_url=f"sqlite:///{data_dir / 'test_onboard.db'}",
+    )
+    engine = create_db_engine(settings.cite10_db_url)
+    Base.metadata.create_all(engine)
+    factory = get_session_factory(engine)
+
+    def fake_get(url: str):
+        if "company_tickers.json" in url:
+            payload = {"0": {"cik_str": 1018724, "ticker": "AMZN", "title": "Amazon.com, Inc."}}
+            return SimpleNamespace(json=lambda p=payload: p)
+        if "CIK0001018724.json" in url and "submissions" in url:
+            payload = {
+                "cik": "0001018724",
+                "name": "AMAZON COM INC",
+                "sicDescription": "Retail-Catalog & Mail-Order Houses",
+                "formerNames": [],
+                "filings": {
+                    "recent": {
+                        "form": ["10-K"],
+                        "filingDate": ["2026-02-01"],
+                        "reportDate": ["2025-12-31"],
+                        "accessionNumber": ["0001018724-26-000010"],
+                        "primaryDocument": ["amzn-20251231.htm"],
+                    },
+                    "files": [],
+                },
+            }
+            return SimpleNamespace(json=lambda p=payload: p, content=json.dumps(payload).encode())
+        if "companyfacts" in url:
+            return SimpleNamespace(content=json.dumps({"facts": {"us-gaap": {}}}).encode())
+        return SimpleNamespace(content=b"<html><body>AMZN 10-K</body></html>")
+
+    monkeypatch.setattr(scraper, "get", fake_get)
+
+    with factory() as session:
+        spec = onboard_company_from_edgar(session, "AMZN", settings=settings)
+        assert spec.company_id == "AMZN"
+        assert spec.ciks[0].cik == 1018724
+        assert "Amazon.com" in spec.aliases
+        assert json.loads(cfg_path.read_text(encoding="utf-8"))[0]["company_id"] == "AMZN"
+
+        summary = run_ingest(session, settings, tickers=["AMZN"])
+        assert summary.filings_downloaded == 1
+        filing = session.get(Filing, "0001018724-26-000010")
+        assert filing is not None
+        filing.status = "indexed"
+        session.commit()
+
+        # Simulate stateless CI runner where local raw file is absent
+        raw_file = Path(filing.local_path)
+        raw_file.unlink()
+        summary2 = run_ingest(session, settings, tickers=["AMZN"], skip_indexed_in_db=True)
+        assert summary2.filings_downloaded == 0
+        assert summary2.filings_skipped_existing == 1
+        assert session.get(Company, "AMZN") is not None
 
 
 def test_multi_cik_ingest_and_completeness(tmp_path: Path, monkeypatch) -> None:

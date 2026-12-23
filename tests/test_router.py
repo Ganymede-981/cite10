@@ -9,7 +9,7 @@ from qdrant_client import QdrantClient
 
 from cite10.config import Settings
 from cite10.db import Base, create_db_engine, get_session_factory
-from cite10.ingest.entities import seed_pilot_companies
+from cite10.ingest.entities import sync_configured_companies
 from cite10.models import Fact, Filing
 from cite10.query.router import route_query
 from cite10.query.understand import resolve_companies, resolve_periods_for_company, understand_query
@@ -38,7 +38,7 @@ def test_entity_and_fiscal_period_resolution(tmp_path: Path) -> None:
     factory = get_session_factory(engine)
 
     with factory() as session:
-        seed_pilot_companies(session)
+        sync_configured_companies(session)
         # Seed WMT (Jan FY) and AAPL (Sep FY) filings
         for cid, fdate, pend, fy, fp, form in [
             ("WMT", dt.date(2026, 11, 30), dt.date(2026, 10, 31), 2027, "Q3", "10-Q"),
@@ -121,18 +121,18 @@ def test_entity_and_fiscal_period_resolution(tmp_path: Path) -> None:
         # Unindexed company routes cleanly to out_of_scope
         uq_oos = understand_query(
             session,
-            "What was Alphabet's revenue?",
+            "What was ZebraCo's revenue?",
             settings=settings,
             completion_fn=_fake_completion(
                 {
                     "intent": "numeric_lookup",
-                    "companies": ["Alphabet"],
+                    "companies": ["ZebraCo"],
                     "metrics": ["revenue"],
                     "period_expressions": ["latest"],
                     "sections_hint": [],
-                    "search_query": "Alphabet revenue",
+                    "search_query": "ZebraCo revenue",
                 }
             ),
         )
         assert uq_oos.intent == "out_of_scope"
-        assert uq_oos.unresolved_companies == ["Alphabet"]
+        assert uq_oos.unresolved_companies == ["ZebraCo"]

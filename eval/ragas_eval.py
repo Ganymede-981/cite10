@@ -46,6 +46,7 @@ def build_ragas_judge(settings: Settings | None = None) -> tuple[Any, Any]:
     from ragas.llms import LiteLLMStructuredLLM
 
     litellm.suppress_debug_info = True
+    litellm.drop_params = True
 
     async def _acompletion_with_retry(**kwargs: Any) -> Any:
         delays = (10.0, 20.0, 35.0, 50.0)

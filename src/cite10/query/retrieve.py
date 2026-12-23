@@ -110,14 +110,17 @@ def hybrid_retrieve(
     top_k: int = 35,
     client: QdrantClient | None = None,
     embedder: Any = None,
+    query_vecs: tuple[list[float], Any] | None = None,
     settings: Settings | None = None,
 ) -> list[RetrievedChunk]:
     """Run dense + sparse BM25 prefetch fused with RRF and hydrate chunk text from SQLite."""
     cfg = settings or get_settings()
     qdrant = client or get_qdrant_client(cfg)
-    emb = embedder or get_embedder(cfg.dense_model, cfg.sparse_model)
-
-    dense_vec, sparse_vec = emb.embed_query(query)
+    if query_vecs is not None:
+        dense_vec, sparse_vec = query_vecs
+    else:
+        emb = embedder or get_embedder(cfg.dense_model, cfg.sparse_model)
+        dense_vec, sparse_vec = emb.embed_query(query)
     qdrant_filter = build_qdrant_filter(filters)
 
     response = qdrant.query_points(

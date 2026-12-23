@@ -47,16 +47,19 @@ def _default_completion(
     messages: list[dict[str, str]],
     temperature: float,
     max_tokens: int | None = 800,
+    fallback_model: str | None = None,
 ) -> Any:
     import litellm
 
     litellm.suppress_debug_info = True
+    litellm.drop_params = True
 
-    delays = (5.0, 12.0, 25.0, 45.0)
+    delays = (2.0, 6.0, 15.0)
+    active_model = model
     for attempt in range(len(delays) + 1):
         try:
             kwargs: dict[str, Any] = {
-                "model": model,
+                "model": active_model,
                 "messages": messages,
                 "temperature": temperature,
             }
@@ -65,17 +68,31 @@ def _default_completion(
             return litellm.completion(**kwargs)
         except Exception as exc:
             msg = str(exc)
-            if "exceed the enforced limit" in msg.lower():
+            low = msg.lower()
+            if (
+                "exceed the enforced limit" in low
+                or "request too large" in low
+                or "reduce your message size" in low
+            ):
                 raise
-            is_rate_limit = (
-                "429" in msg or "ratelimit" in msg.lower() or "rate limit" in msg.lower()
+            is_transient = (
+                "429" in msg
+                or "503" in msg
+                or "ratelimit" in low
+                or "rate limit" in low
+                or "unavailable" in low
+                or "high demand" in low
             )
-            if not is_rate_limit or attempt >= len(delays):
+            if not is_transient or attempt >= len(delays):
                 raise
+            if fallback_model and active_model != fallback_model:
+                # Immediately fail over on 503/429 instead of burning multiple backoff sleeps
+                active_model = fallback_model
+                continue
             wait_s = delays[attempt]
             if m := _RETRY_IN_RE.search(msg):
                 wait_s = max(wait_s, float(m.group(1)) + 1.0)
-            clamped = min(wait_s, 60.0)
+            clamped = min(wait_s, 30.0)
             time.sleep(clamped)
 
 
@@ -119,7 +136,10 @@ def complete_structured[T: BaseModel](
             "temperature": cfg.llm_temperature,
         }
         if completion_fn is None:
-            call_kwargs["max_tokens"] = cfg.llm_max_tokens
+            if cfg.llm_max_tokens is not None:
+                call_kwargs["max_tokens"] = cfg.llm_max_tokens
+            if cfg.llm_fallback_model and cfg.llm_fallback_model != target_model:
+                call_kwargs["fallback_model"] = cfg.llm_fallback_model
         resp = call_fn(**call_kwargs)
         raw = str(resp.choices[0].message.content or "")
         last_raw = raw

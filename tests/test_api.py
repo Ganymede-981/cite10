@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from cite10.api.main import create_app
 from cite10.config import Settings
 from cite10.db import Base, create_db_engine, get_session_factory
-from cite10.ingest.entities import seed_pilot_companies
+from cite10.ingest.entities import load_company_specs, sync_configured_companies
 from cite10.models import Chunk, Fact, Filing
 
 
@@ -42,7 +42,7 @@ def test_api_health_companies_ask_and_passages(tmp_path: Path, monkeypatch) -> N
     monkeypatch.setattr(api_main, "session_scope", _test_scope)
 
     with factory() as s:
-        seed_pilot_companies(s)
+        sync_configured_companies(s, settings)
         s.add(
             Filing(
                 accession="0000320193-26-000026",
@@ -133,7 +133,7 @@ def test_api_health_companies_ask_and_passages(tmp_path: Path, monkeypatch) -> N
 
     cos = client.get("/companies")
     assert cos.status_code == 200
-    assert len(cos.json()) == 10
+    assert len(cos.json()) == len(load_company_specs(settings.companies_config_path))
 
     p = client.get("/passages/0000320193-26-000026:7:0")
     assert p.status_code == 200
@@ -144,3 +144,12 @@ def test_api_health_companies_ask_and_passages(tmp_path: Path, monkeypatch) -> N
     body = ask_res.json()
     assert not body["abstained"]
     assert body["citations"][0]["fact_id"] == 1
+
+    # Verify built Stitch frontend is served at / when dist/index.html is present
+    dist_dir = tmp_path / "dist"
+    dist_dir.mkdir()
+    (dist_dir / "index.html").write_text("<html><title>Cite10</title></html>", encoding="utf-8")
+    ui_client = TestClient(create_app(settings=settings, frontend_dist=dist_dir))
+    ui_res = ui_client.get("/")
+    assert ui_res.status_code == 200
+    assert "Cite10" in ui_res.text

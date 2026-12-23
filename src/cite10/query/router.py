@@ -12,9 +12,10 @@ from sqlalchemy.orm import Session
 
 from cite10.config import Settings, get_settings
 from cite10.facts.concepts import lookup_latest_fact
+from cite10.index.embed import get_embedder
 from cite10.models import Filing
-from cite10.query.rerank import retrieve_and_rerank
-from cite10.query.retrieve import RetrievalFilters, RetrievedChunk
+from cite10.query.rerank import get_reranker
+from cite10.query.retrieve import RetrievalFilters, RetrievedChunk, hybrid_retrieve
 from cite10.query.understand import UnderstoodQuery, understand_query
 
 
@@ -131,32 +132,39 @@ def retrieve_for_plan(
     reranker: Any = None,
     settings: Settings | None = None,
 ) -> list[RetrievedChunk]:
-    """Run metadata-filtered retrieval (per company & period for trend/comparison)."""
+    """Run metadata-filtered retrieval with shared query embedding and single-shot reranking."""
     cfg = settings or get_settings()
-    merged: dict[str, RetrievedChunk] = {}
+    emb = embedder or get_embedder(cfg.dense_model, cfg.sparse_model)
+    rk = reranker or get_reranker(cfg)
+    query_vecs = emb.embed_query(understood.search_query)
     section_filter = (
         None if widen_filters else _expand_section_hints(understood.sections_hint, None)
     )
 
     if not understood.company_ids:
-        return retrieve_and_rerank(
+        candidates = hybrid_retrieve(
             session,
             understood.search_query,
             filters=RetrievalFilters(section_item=section_filter),
-            top_n=max_total_chunks,
+            top_k=30,
             client=client,
-            embedder=embedder,
-            reranker=reranker,
+            embedder=emb,
+            query_vecs=query_vecs,
             settings=cfg,
         )
+        return rk.rerank(understood.search_query, candidates, top_n=max_total_chunks)
+
+    merged: dict[str, RetrievedChunk] = {}
+    per_slice_k = 30 if len(understood.company_ids) == 1 else 18
 
     for cid in understood.company_ids:
         periods = understood.periods_by_company.get(cid, [])
-        # When widening or for broad single-company queries, drop period lock
-        if widen_filters or not periods or understood.intent == "narrative":
+        # Lock period only when a single explicit period is targeted; otherwise let rerank pick
+        # across the company's periods in one Qdrant pass instead of N separate scans.
+        if widen_filters or len(periods) != 1 or understood.intent in {"narrative", "comparison"}:
             f_year = None if (widen_filters or len(periods) != 1) else periods[0].fiscal_year
             f_per = None if (widen_filters or len(periods) != 1) else periods[0].fiscal_period
-            hits = retrieve_and_rerank(
+            hits = hybrid_retrieve(
                 session,
                 understood.search_query,
                 filters=RetrievalFilters(
@@ -165,17 +173,17 @@ def retrieve_for_plan(
                     fiscal_period=f_per,
                     section_item=section_filter,
                 ),
-                top_n=max_total_chunks if len(understood.company_ids) == 1 else top_n_per_slice,
+                top_k=per_slice_k,
                 client=client,
-                embedder=embedder,
-                reranker=reranker,
+                embedder=emb,
+                query_vecs=query_vecs,
                 settings=cfg,
             )
             for h in hits:
                 merged.setdefault(h.chunk_id, h)
         else:
             for pt in periods:
-                hits = retrieve_and_rerank(
+                hits = hybrid_retrieve(
                     session,
                     understood.search_query,
                     filters=RetrievalFilters(
@@ -184,21 +192,42 @@ def retrieve_for_plan(
                         fiscal_period=pt.fiscal_period,
                         section_item=section_filter,
                     ),
-                    top_n=top_n_per_slice,
+                    top_k=per_slice_k,
                     client=client,
-                    embedder=embedder,
-                    reranker=reranker,
+                    embedder=emb,
+                    query_vecs=query_vecs,
                     settings=cfg,
                 )
                 for h in hits:
                     merged.setdefault(h.chunk_id, h)
 
-    ranked = sorted(
-        merged.values(),
-        key=lambda c: c.rerank_score if c.rerank_score is not None else c.score,
-        reverse=True,
+    candidates = list(merged.values())
+    if not candidates:
+        return []
+
+    reranked = rk.rerank(
+        understood.search_query,
+        candidates,
+        top_n=max(max_total_chunks, len(understood.company_ids) * top_n_per_slice),
     )
-    return ranked[:max_total_chunks]
+    if len(understood.company_ids) <= 1:
+        return reranked[:max_total_chunks]
+
+    # Preserve company balance in comparisons while keeping top rerank order
+    chosen: list[RetrievedChunk] = []
+    seen_ids: set[str] = set()
+    for cid in understood.company_ids:
+        for ch in [c for c in reranked if c.company_id == cid][:top_n_per_slice]:
+            if ch.chunk_id not in seen_ids:
+                seen_ids.add(ch.chunk_id)
+                chosen.append(ch)
+    for ch in reranked:
+        if len(chosen) >= max_total_chunks:
+            break
+        if ch.chunk_id not in seen_ids:
+            seen_ids.add(ch.chunk_id)
+            chosen.append(ch)
+    return chosen[:max_total_chunks]
 
 
 def route_query(

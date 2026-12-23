@@ -37,8 +37,9 @@ def check_completeness(
     tickers: list[str] | None = None,
     offline: bool = False,
     refresh: bool = False,
+    check_local_files: bool = True,
 ) -> list[CompanyCompleteness]:
-    """Compare local DB + files against EDGAR submissions (or DB-only when offline=True)."""
+    """Compare DB + optional local files against EDGAR submissions."""
     cfg = settings or get_settings()
     cutoff = (dt.date.today() - dt.timedelta(days=365 * cfg.years_back)).isoformat()
     query = select(Company).order_by(Company.company_id)
@@ -53,7 +54,11 @@ def check_completeness(
         ).all()
         db_by_acc = {f.accession: f for f in db_filings}
 
-        missing_files = [f.accession for f in db_filings if not Path(f.local_path).exists()]
+        missing_files = (
+            [f.accession for f in db_filings if not Path(f.local_path).exists()]
+            if check_local_files
+            else []
+        )
         present_10k = sum(1 for f in db_filings if f.form == "10-K")
         present_10q = sum(1 for f in db_filings if f.form == "10-Q")
 

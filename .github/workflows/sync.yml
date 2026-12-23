@@ -1,0 +1,78 @@
+name: Sync SEC Filings
+
+on:
+  schedule:
+    # Weekly Sunday 06:00 UTC: fetches any new 10-K/10-Q filings and keeps Qdrant Cloud active
+    - cron: "0 6 * * 0"
+  workflow_dispatch:
+    inputs:
+      tickers:
+        description: "Optional space-separated tickers to add/sync (leave blank for all configured)"
+        required: false
+        default: ""
+      ciks:
+        description: "Optional space-separated CIKs (only when adding a single ticker manually)"
+        required: false
+        default: ""
+      fail_on_gap:
+        description: "Fail workflow if EDGAR completeness gaps are detected"
+        type: boolean
+        default: false
+
+jobs:
+  sync-filings:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: uv sync --no-dev
+
+      - name: Add explicit ticker/CIKs if provided
+        if: ${{ inputs.tickers != '' }}
+        env:
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          CITE10_DB_URL: ${{ secrets.CITE10_DB_URL || 'sqlite:///data/cite10.db' }}
+        run: |
+          set -euo pipefail
+          read -ra TICKER_LIST <<< "${{ inputs.tickers }}"
+          if [ "${#TICKER_LIST[@]}" -eq 1 ] && [ -n "${{ inputs.ciks }}" ]; then
+            CIK_FLAGS=()
+            for c in ${{ inputs.ciks }}; do
+              CIK_FLAGS+=(--cik "$c")
+            done
+            uv run cite10 add-company "${TICKER_LIST[0]}" "${CIK_FLAGS[@]}" --no-save
+          else
+            uv run cite10 add-company "${TICKER_LIST[@]}" --no-save
+          fi
+
+      - name: Run incremental stateless sync to Turso + Qdrant Cloud
+        env:
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          CITE10_DB_URL: ${{ secrets.CITE10_DB_URL || 'sqlite:///data/cite10.db' }}
+          QDRANT_URL: ${{ secrets.QDRANT_URL }}
+          QDRANT_API_KEY: ${{ secrets.QDRANT_API_KEY }}
+          QDRANT_COLLECTION: ${{ vars.QDRANT_COLLECTION || 'cite10_chunks' }}
+          DENSE_MODEL: ${{ vars.DENSE_MODEL || 'BAAI/bge-small-en-v1.5' }}
+          SPARSE_MODEL: ${{ vars.SPARSE_MODEL || 'Qdrant/bm25' }}
+        run: |
+          set -euo pipefail
+          ARGS=(--stateless)
+          if [ -n "${{ inputs.tickers }}" ]; then
+            for t in ${{ inputs.tickers }}; do
+              ARGS+=(--ticker "$t")
+            done
+          fi
+          if [ "${{ inputs.fail_on_gap }}" = "true" ]; then
+            ARGS+=(--fail-on-gap)
+          fi
+          uv run cite10 sync "${ARGS[@]}"
+

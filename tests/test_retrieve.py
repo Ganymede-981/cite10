@@ -10,7 +10,7 @@ from cite10.config import Settings
 from cite10.db import Base, create_db_engine, get_session_factory
 from cite10.index.embed import SparseVec
 from cite10.index.qdrant_store import DENSE_DIM, index_all_filings
-from cite10.ingest.entities import seed_pilot_companies
+from cite10.ingest.entities import sync_configured_companies
 from cite10.models import Filing
 from cite10.query.rerank import retrieve_and_rerank
 from cite10.query.retrieve import RetrievalFilters
@@ -64,7 +64,7 @@ def test_hybrid_retrieve_with_metadata_filters_and_rerank(tmp_path: Path) -> Non
     reranker = _ToyReranker()
 
     with factory() as session:
-        seed_pilot_companies(session)
+        sync_configured_companies(session, settings)
         docs = [
             (
                 "AAPL",

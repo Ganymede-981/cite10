@@ -8,11 +8,12 @@ import typer
 
 from cite10.answer.generate import answer_question
 from cite10.config import get_settings
-from cite10.db import session_scope
+from cite10.db import Base, get_default_engine, session_scope
 from cite10.facts.load_xbrl import load_all_xbrl_facts
 from cite10.index.qdrant_store import index_all_filings
 from cite10.ingest.completeness import check_completeness
 from cite10.ingest.download import run_ingest
+from cite10.ingest.entities import onboard_company_from_edgar, sync_configured_companies
 from cite10.ops.sync import run_incremental_sync
 from cite10.parse.pipeline import parse_all_filings
 from cite10.query.rerank import retrieve_and_rerank
@@ -23,6 +24,53 @@ app = typer.Typer(
     help="Cited question answering over SEC 10-K, 10-Q, and XBRL filings.",
     no_args_is_help=True,
 )
+
+
+@app.command("add-company")
+def add_company(
+    tickers: Annotated[
+        list[str],
+        typer.Argument(..., help="Ticker symbol(s) to onboard from SEC EDGAR or explicit CIKs."),
+    ],
+    cik: Annotated[
+        list[int] | None,
+        typer.Option(
+            "--cik",
+            help="Explicit CIK(s) for a single ticker (skip company_tickers.json lookup).",
+        ),
+    ] = None,
+    sector: Annotated[
+        str | None,
+        typer.Option("--sector", help="Optional sector override (when adding a single ticker)."),
+    ] = None,
+    alias: Annotated[
+        list[str] | None,
+        typer.Option("--alias", help="Extra search alias(es) to attach (single ticker)."),
+    ] = None,
+    no_save: Annotated[
+        bool,
+        typer.Option("--no-save", help="Only write to DB; do not update config/companies.json."),
+    ] = False,
+) -> None:
+    """Onboard new company ticker(s) into SQLite/Turso and config/companies.json."""
+    if (cik or sector or alias) and len(tickers) > 1:
+        raise typer.BadParameter("--cik, --sector, and --alias only apply to a single ticker.")
+    settings = get_settings()
+    Base.metadata.create_all(get_default_engine())
+    with session_scope() as session:
+        sync_configured_companies(session, settings)
+        for t in tickers:
+            spec = onboard_company_from_edgar(
+                session,
+                t,
+                ciks=cik,
+                sector=sector,
+                aliases=alias,
+                settings=settings,
+                save_to_config=not no_save,
+            )
+            cik_str = ", ".join(str(c.cik) for c in spec.ciks)
+            typer.echo(f"Added {spec.company_id} ({spec.name}) | CIKs=[{cik_str}] | {spec.sector}")
 
 
 @app.command()
@@ -328,6 +376,13 @@ def sync(
     offline: Annotated[
         bool, typer.Option("--offline", help="Skip live SEC network calls.")
     ] = False,
+    stateless: Annotated[
+        bool,
+        typer.Option(
+            "--stateless",
+            help="Skip local-file checks and unchanged XBRL reloads (for GitHub Actions / CI).",
+        ),
+    ] = False,
     fail_on_gap: Annotated[
         bool, typer.Option("--fail-on-gap", help="Exit non-zero if completeness gaps are found.")
     ] = False,
@@ -341,6 +396,7 @@ def sync(
             tickers=ticker,
             offline=offline,
             refresh_submissions=not offline,
+            stateless=stateless,
         )
 
     typer.echo(

@@ -27,7 +27,10 @@ class Settings(BaseSettings):
 
     # Storage paths & DB
     cite10_data_dir: Path = Path("data")
+    companies_config_path: Path = Path("config/companies.json")
     cite10_db_url: str = "sqlite:///data/cite10.db"
+    turso_database_url: str | None = None
+    turso_auth_token: str | None = None
 
     # Qdrant
     qdrant_url: str = "http://localhost:6333"
@@ -46,11 +49,16 @@ class Settings(BaseSettings):
     reranker_model: str = "rerank-v3.5"
 
     # LLM
-    llm_model: str = "groq/qwen/qwen3-32b"
-    eval_llm_model: str = "groq/qwen/qwen3-32b"
+    llm_model: str = "gemini/gemini-3.5-flash-lite"
+    llm_fallback_model: str | None = "gemini/gemini-2.5-flash"
+    eval_llm_model: str = "gemini/gemini-3.5-flash-lite"
     llm_temperature: float = 0.0
-    llm_max_tokens: int = 800
+    llm_max_tokens: int | None = 2048
+    llm_max_context_tokens: int = 8000
     llm_max_retries: int = 2
+
+    # API
+    cors_origins: str = "*"
 
     # Observability
     langfuse_enabled: bool = False

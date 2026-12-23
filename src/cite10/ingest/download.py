@@ -20,7 +20,10 @@ if str(_REPO_ROOT) not in sys.path:
 import scraper  # noqa: E402
 
 from cite10.config import Settings, get_settings  # noqa: E402
-from cite10.ingest.entities import seed_pilot_companies  # noqa: E402
+from cite10.ingest.entities import (  # noqa: E402
+    onboard_company_from_edgar,
+    sync_configured_companies,
+)
 from cite10.models import Company, CompanyCIK, Filing  # noqa: E402
 
 TARGET_FORMS = {"10-K", "10-Q"}
@@ -276,16 +279,18 @@ def _ensure_xbrl_for_cik(
     primary_ticker: str,
     num_ciks: int,
     settings: Settings,
+    *,
+    refresh: bool = False,
 ) -> bool:
     """Ensure XBRL companyfacts JSON exists locally for a CIK without redundant fetches."""
     settings.xbrl_dir.mkdir(parents=True, exist_ok=True)
     cik_path = settings.xbrl_dir / f"CIK{cik:010d}.json"
     legacy_ticker_path = settings.xbrl_dir / f"{primary_ticker}.json"
 
-    if cik_path.exists():
+    if not refresh and cik_path.exists():
         return False
     # Reuse existing single-CIK legacy file if present to avoid re-downloading 4-8MB JSON
-    if num_ciks == 1 and legacy_ticker_path.exists():
+    if not refresh and num_ciks == 1 and legacy_ticker_path.exists():
         return False
 
     _configure_scraper(settings)
@@ -300,19 +305,27 @@ def run_ingest(
     *,
     tickers: list[str] | None = None,
     refresh_submissions: bool = False,
+    refresh_xbrl: bool = False,
     local_only: bool = False,
+    skip_indexed_in_db: bool = True,
 ) -> IngestSummary:
-    """Run idempotent ingestion: seed entities, sync manifest, and download missing data."""
+    """Run idempotent ingestion: sync configured entities, manifest, and download missing data."""
     cfg = settings or get_settings()
     cfg.raw_dir.mkdir(parents=True, exist_ok=True)
     cfg.xbrl_dir.mkdir(parents=True, exist_ok=True)
 
-    seed_pilot_companies(session)
+    sync_configured_companies(session, cfg)
     summary = IngestSummary()
     summary.filings_registered += sync_existing_manifest(session, cfg)
 
     if local_only:
         return summary
+
+    if tickers:
+        for raw_t in tickers:
+            t_up = raw_t.strip().upper()
+            if t_up and session.get(Company, t_up) is None:
+                onboard_company_from_edgar(session, t_up, settings=cfg)
 
     cutoff = (dt.date.today() - dt.timedelta(days=365 * cfg.years_back)).isoformat()
     manifest_accessions = _load_manifest_accessions(cfg.manifest_path)
@@ -325,13 +338,6 @@ def run_ingest(
 
     for company in companies:
         summary.companies_processed += 1
-        ciks = session.scalars(
-            select(CompanyCIK).where(CompanyCIK.company_id == company.company_id)
-        ).all()
-        for cik_row in ciks:
-            if _ensure_xbrl_for_cik(cik_row.cik, company.primary_ticker, len(ciks), cfg):
-                summary.xbrl_downloaded += 1
-
         refs, amendments = list_company_filings_from_edgar(
             session, company.company_id, cutoff, cfg, refresh=refresh_submissions
         )
@@ -339,17 +345,31 @@ def run_ingest(
 
         company_dir = cfg.raw_dir / company.primary_ticker
         company_dir.mkdir(parents=True, exist_ok=True)
+        company_downloaded = 0
 
         for ref in refs:
             suffix = Path(ref.doc).suffix or ".htm"
             filename = f"{ref.form}_{ref.period_end}_{ref.accession}{suffix}"
             local_path = company_dir / filename
+            existing_db = session.get(Filing, ref.accession)
+
+            if (
+                skip_indexed_in_db
+                and existing_db is not None
+                and existing_db.status == "indexed"
+                and not local_path.exists()
+            ):
+                # In stateless runners (e.g. GitHub Actions), already-indexed filings live in
+                # the remote DB + Qdrant and do not need to be re-downloaded from EDGAR.
+                summary.filings_skipped_existing += 1
+                continue
 
             if not local_path.exists():
                 _configure_scraper(cfg)
                 resp = scraper.get(ref.url)
                 local_path.write_bytes(resp.content)
                 summary.filings_downloaded += 1
+                company_downloaded += 1
             else:
                 summary.filings_skipped_existing += 1
 
@@ -381,6 +401,30 @@ def run_ingest(
                 local_path=local_path,
             ):
                 summary.filings_registered += 1
+
+        ciks = session.scalars(
+            select(CompanyCIK).where(CompanyCIK.company_id == company.company_id)
+        ).all()
+        # In stateless mode, skip XBRL download when nothing new was filed unless refresh_xbrl=True
+        has_missing_xbrl = any(
+            not (cfg.xbrl_dir / f"CIK{c.cik:010d}.json").exists()
+            and not (len(ciks) == 1 and (cfg.xbrl_dir / f"{company.primary_ticker}.json").exists())
+            for c in ciks
+        )
+        all_indexed = bool(refs) and all(
+            (row := session.get(Filing, r.accession)) is not None and row.status == "indexed"
+            for r in refs
+        )
+        if refresh_xbrl or company_downloaded > 0 or (has_missing_xbrl and not all_indexed):
+            for cik_row in ciks:
+                if _ensure_xbrl_for_cik(
+                    cik_row.cik,
+                    company.primary_ticker,
+                    len(ciks),
+                    cfg,
+                    refresh=refresh_xbrl or company_downloaded > 0,
+                ):
+                    summary.xbrl_downloaded += 1
 
     session.flush()
     return summary
