@@ -1,7 +1,7 @@
 ---
 title: Cite10
 emoji: 📄
-colorFrom: slate
+colorFrom: gray
 colorTo: green
 sdk: gradio
 python_version: "3.12"
