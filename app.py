@@ -230,7 +230,8 @@ def _init_zerogpu() -> None:
 
 fastapi_app = create_app(include_root=False)
 demo = build_gradio_demo()
-app = gr.mount_gradio_app(fastapi_app, demo, path="/")
+# Disable Gradio SSR Node proxy when mounted in FastAPI so uvicorn binds port 7860 alone.
+app = gr.mount_gradio_app(fastapi_app, demo, path="/", ssr_mode=False)
 
 if __name__ == "__main__":
     _init_zerogpu()
